@@ -32,7 +32,7 @@ svg.i{width:1.15em;height:1.15em;vertical-align:-.2em;flex:0 0 auto}
 .top .face img{width:100%;height:100%;display:block}
 .brand{min-width:0;font:300 1.55rem/1 var(--f);color:#fff;letter-spacing:-.01em}
 .brand b{font-weight:800;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
-.brand small{display:block;font:500 .6rem/1.5 var(--f);letter-spacing:.2em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink2);text-transform:uppercase}
+.brand small{display:block;font:500 .56rem/1.5 var(--f);letter-spacing:.1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink2);text-transform:uppercase}
 .grow{flex:1}
 .ibtn{width:46px;height:46px;flex:0 0 46px;border-radius:50%;border:1px solid var(--gline);background:rgba(255,255,255,.07);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:1.25rem;box-shadow:0 0 12px rgba(61,139,255,.25)}
 .ibtn.spin svg{animation:spin 1s linear infinite}
@@ -157,7 +157,7 @@ select.sel option{background:#141b40}
 <header class="top">
   <div class="r1">
     <div class="face"><img src="cara.webp" alt="" width="46" height="46"></div>
-    <div class="brand">Miss <b>Ada</b><small>probabilidades do jogo · sem odds</small></div>
+    <div class="brand">Miss <b>Ada</b><small>probabilidades · sem odds</small></div>
     <div class="grow"></div>
     <button class="ibtn" id="btnRefresh" onclick="refresh.tocou=true;refresh()" aria-label="Atualizar"></button>
   </div>
@@ -174,7 +174,7 @@ select.sel option{background:#141b40}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VER = '1.1.0';
+const APP_VER = '1.1.1';
 const DATA_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/miss-ada/dados/ada.json?t=${Date.now()}`;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
