@@ -174,7 +174,7 @@ select.sel option{background:#141b40}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VER = '1.0.0';
+const APP_VER = '1.1.0';
 const DATA_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/miss-ada/dados/ada.json?t=${Date.now()}`;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -214,7 +214,9 @@ const ICP = {
   chart: '<path d="M4 20V11M10 20V5M16 20v-7M2 20h20"/>',
   whistle: '<circle cx="9" cy="14" r="5"/><path d="M13 11l8-4v4l-6 2M9 12v.01"/>',
   fire: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-6 1-9z"/>',
-  star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'
+  star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  wand: '<path d="M4 20 15 9M14 4v3M18 6l-2 2M20 10h-3M9 5h3M11 3v3"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICP[n] || ''}</svg>`;
 const pnH = (t, r) => `<div class="pn-h">${t}${r ? `<span class="r">${r}</span>` : ''}</div><div class="div"></div>`;
@@ -314,6 +316,19 @@ function adaSays(J) {
   if (arb) s += ` Em ${arb} já sei quem apita e ajustei os cartões ao árbitro.`;
   return s + ' Percentagens, não certezas.';
 }
+function bolHoje() {
+  const B = (D.boletins || []).filter(b => !b.res && b.res !== false);
+  const hoje = dayKey(Date.now());
+  return B.find(b => b.dia === hoje) || B.sort((a, b) => a.dia < b.dia ? -1 : 1).find(b => b.dia >= hoje) || null;
+}
+function bolPanel(b) {
+  if (!b) return `<div class="pn">${pnH(ic('shield') + ' Boletim seguro da Ada')}<p class="small muted">Hoje não há seleções suficientemente seguras (82% ou mais cada uma, juntas acima de 70%). Melhor não forçar.</p></div>`;
+  const comecou = b.sel.some(s => Date.parse(s.data) <= Date.now());
+  return `<div class="pn hl">${pnH(ic('shield') + ' Boletim seguro da Ada', `${esc(dayName(b.dia))} · ${comecou ? 'congelado' : 'até ao 1.º apito'}`)}
+    ${b.sel.map(s => `<div class="why" style="cursor:pointer" onclick="openJogo('${s.id}')"><span>${MERC[s.m].e} ${esc(destTxt(s))}<br><span class="small muted">${esc(s.casa)} – ${esc(s.fora)} · ${hh(s.data)}</span></span><b>${pct(s.p)}</b></div>`).join('')}
+    <div class="why"><span><b>Tudo certo</b> (${b.sel.length} seleç${b.sel.length > 1 ? 'ões' : 'ão'})</span><b style="color:var(--red2)">${pct(b.p)}</b></div>
+    <p class="small muted">Uma seleção por jogo, cada uma com 82% ou mais, juntas acima de 70%. Em cada 10 boletins assim, uns 3 falham.</p></div>`;
+}
 function viewInicio() {
   const J = jogos().filter(j => !j.estado || j.estado === 'pre'), hoje = J.filter(j => dayKey(j.data) === dayKey(Date.now()));
   const E = (D.estatisticas || {}).dest || {}, tot = Object.values(E).reduce((a, s) => [a[0] + s[0], a[1] + s[1], a[2] + s[2]], [0, 0, 0]);
@@ -324,6 +339,7 @@ function viewInicio() {
     <div class="sub">${hoje.length ? 'hoje' : J.length ? 'nas próximas horas' : 'por agora'} com golos, cantos, cartões, remates, vermelhos e penáltis em percentagem.</div>
     <div class="kpis"><div class="kpi"><b>${tot[0] || 0}</b><small>destaques conferidos</small></div><div class="kpi"><b>${tot[0] ? pct(tot[2] / tot[0]) : '—'}</b><small>prometia</small></div><div class="kpi"><b class="${tot[0] ? (tot[1] / tot[0] >= tot[2] / tot[0] - 0.03 ? 'pos' : 'neg') : ''}">${tot[0] ? pct(tot[1] / tot[0]) : '—'}</b><small>saiu</small></div></div></div>
   <div class="say">${FACE('face')}<div class="small">${esc(adaSays(J))}</div></div>
+  ${bolPanel(bolHoje())}
   <div class="pn">${pnH(ic('star') + ' Mais prováveis', 'a partir de 80%')}
     ${top.length ? top.map(d => `<div class="why" style="cursor:pointer" onclick="openJogo('${d.j.id}')"><span>${MERC[d.m].e} ${esc(destTxt(d))}<br><span class="small muted">${esc(d.j.casa)} – ${esc(d.j.fora)} · ${dayName(dayKey(d.j.data))} ${hh(d.j.data)}</span></span><b>${pct(d.p)}</b></div>`).join('') : '<p class="muted small">Ainda sem jogos previstos. O robô passa de 2 em 2 horas.</p>'}
     <p class="small muted">«Mais provável» quer dizer que acontece em cerca de 8 a 9 jogos em cada 10, não em todos.</p></div>
@@ -389,12 +405,26 @@ function viewResultados() {
     <div class="kpis" style="margin-top:4px"><div class="kpi"><b>${tot[0]}</b><small>destaques conferidos</small></div><div class="kpi"><b>${tot[0] ? pct(tot[2] / tot[0]) : '—'}</b><small>prometia</small></div><div class="kpi"><b class="${tot[0] ? (tot[1] / tot[0] >= tot[2] / tot[0] - 0.03 ? 'pos' : 'neg') : ''}">${tot[0] ? pct(tot[1] / tot[0]) : '—'}</b><small>saiu</small></div></div>
     ${tot[0] ? `<table class="tbl" style="margin-top:10px"><tr><th>Mercado</th><th>Destaques</th><th>Prometia</th><th>Saiu</th></tr>${Object.entries(E).sort((a, b) => b[1][0] - a[1][0]).map(([k, s]) => `<tr><td>${MERC[k] ? MERC[k].e + ' ' + MERC[k].n : esc(k)}</td><td>${s[0]}</td><td>${pct(s[2] / s[0])}</td><td class="${s[1] / s[0] >= s[2] / s[0] - 0.03 ? 'pos' : 'neg'}"><b>${pct(s[1] / s[0])}</b></td></tr>`).join('')}</table>` : '<p class="small muted">Os resultados começam a contar a partir do primeiro jogo conferido. Cada previsão fica congelada no apito.</p>'}
     <p class="small muted">Com 30 ou mais destaques numa linha já dá para confiar no número; com menos é sorte ou azar.</p></div>
+  ${bolResultados()}
+  ${corrPanel()}
   <div class="pn">${pnH(ic('chart') + ' As percentagens batem certo?', 'todas as linhas')}
     ${cal.some(b => b[0]) ? `<table class="tbl"><tr><th>Quando disse</th><th>Vezes</th><th>Média</th><th>Aconteceu</th></tr>${cal.map((b, i) => b[0] ? `<tr><td>${i * 10}–${i * 10 + 10}%</td><td>${b[0]}</td><td>${pct(b[2] / b[0])}</td><td><b>${pct(b[1] / b[0])}</b></td></tr>` : '').join('')}</table>` : '<p class="small muted">Ainda sem jogos conferidos.</p>'}
     <p class="small muted">Se a Ada for honesta, «aconteceu» fica perto da «média» em cada linha. No estudo às cegas com 10 mil jogos foi assim.</p></div>
   <div class="pn">${pnH('Últimos jogos conferidos')}${R.length ? R.slice(0, 30).map(r => `<div class="res"><div class="m"><div class="t">${esc(r.casa)} – ${esc(r.fora)}</div>
       <div class="g">${esc(ligaNome(r.liga))} · ${new Date(r.data).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' })} · ⚽ ${r.tot.gol} (esp. ${num(r.esp.gol)}) · 🚩 ${r.tot.can} (${num(r.esp.can)}) · 🟨 ${r.tot.ama} (${num(r.esp.ama)})${r.tot.ver ? ' · 🟥 ' + r.tot.ver : ''}${r.tot.pen ? ' · ⚪ ' + r.tot.pen : ''}</div>
       <div class="chips">${(r.dest || []).map(d => `<span class="chip ${d.ok ? 'ok' : 'no'}">${d.ok ? '✓' : '✗'} ${esc(destTxt(d))} ${pct(d.p)}</span>`).join('')}</div></div></div>`).join('') : '<p class="small muted">Ainda nenhum jogo conferido.</p>'}</div>`;
+}
+function bolResultados() {
+  const st = (D.estatisticas || {}).boletins, B = (D.boletins || []).filter(b => b.res === true || b.res === false);
+  return `<div class="pn">${pnH(ic('shield') + ' Boletins seguros')}
+    ${st && st[0] ? `<div class="kpis" style="margin-top:4px"><div class="kpi"><b>${st[0]}</b><small>boletins conferidos</small></div><div class="kpi"><b>${pct(st[2] / st[0])}</b><small>prometia</small></div><div class="kpi"><b class="${st[1] / st[0] >= st[2] / st[0] - 0.05 ? 'pos' : 'neg'}">${pct(st[1] / st[0])}</b><small>certos</small></div></div>` : '<p class="small muted">Ainda nenhum boletim conferido.</p>'}
+    ${B.slice(0, 10).map(b => `<div class="res"><div class="m"><div class="t">${b.res ? '<span class="pos">✓</span>' : '<span class="neg">✗</span>'} ${esc(dayName(b.dia))} · ${pct(b.p)}</div><div class="chips">${b.sel.map(s => `<span class="chip ${s.ok ? 'ok' : 'no'}">${s.ok ? '✓' : '✗'} ${esc(destTxt(s))} · ${esc(s.casa)}</span>`).join('')}</div></div></div>`).join('')}</div>`;
+}
+function corrPanel() {
+  const C = (D.estatisticas || {}).correcao || {}, ks = Object.keys(C);
+  return `<div class="pn">${pnH(ic('wand') + ' Autocorreção')}
+    ${ks.length ? `<p class="small">A Ada está a corrigir-se em: ${ks.map(k => `<b>${MERC[k] ? MERC[k].n.toLowerCase() : k}</b> (até ${Math.round(C[k].max * 100)} pontos, ${C[k].n} previsões)`).join(', ')}.</p>` : '<p class="small muted">Ainda não mexeu em nada.</p>'}
+    <p class="small muted">Quando um escalão (por exemplo, «disse 80–90% nos cantos») tem pelo menos 40 previsões conferidas e o que aconteceu se afasta do que disse, as previsões seguintes desse escalão são puxadas na direção certa, com travão. Os números «brutos» ficam guardados para estudo.</p></div>`;
 }
 function viewMais() {
   return `<div class="tiles">
@@ -412,7 +442,9 @@ function openHow() {
   <div class="pn"><b>3. Árbitro.</b> Quando se sabe quem apita, os cartões e as faltas ajustam-se ao que esse árbitro costuma mostrar. Hoje só há árbitro antes do jogo em Inglaterra e na Escócia; nas outras ligas a ficha diz «ainda não se sabe».</div>
   <div class="pn"><b>4. Dérbis.</b> Nos dérbis e clássicos há mais cartões e mais vermelhos (em Portugal, quase o dobro dos vermelhos). A Ada aprende quanto com os dérbis passados.</div>
   <div class="pn"><b>5. Vermelhos e penáltis.</b> São raros e quase não se deixam prever jogo a jogo: a percentagem fica perto da média da liga, ajustada ao dérbi e ao árbitro. É a resposta honesta.</div>
-  <div class="pn"><b>6. Prestar contas.</b> Cada previsão fica congelada no apito e é conferida depois com as estatísticas oficiais. Em «Resultados» vês se o que ela disse aconteceu.</div>
+  <div class="pn"><b>6. Boletim seguro.</b> Todos os dias junta, no máximo, uma seleção por jogo, cada uma com 82% ou mais, enquanto o boletim inteiro ficar acima de 70%. Fica congelado no primeiro apito e é conferido no fim.</div>
+  <div class="pn"><b>7. Autocorreção.</b> Com previsões conferidas suficientes, se num escalão ela promete mais (ou menos) do que acontece, corrige-se sozinha, com travão.</div>
+  <div class="pn"><b>8. Prestar contas.</b> Cada previsão fica congelada no apito e é conferida depois com as estatísticas oficiais. Em «Resultados» vês se o que ela disse aconteceu.</div>
   <div class="pn small muted">«Mais provável» (80% ou mais) não é certeza: em cada 10, 1 ou 2 falham.</div>`);
 }
 function openEstudo() {
@@ -426,9 +458,15 @@ function openRobo() {
   ${H ? `<div class="pn"><div class="why"><span>Jogos na base</span><b>${H.jogos}</b></div><div class="why"><span>Com árbitro</span><b>${H.com_arbitro}</b></div>${Object.entries(H.por_liga || {}).map(([k, n]) => `<div class="why"><span>${esc(ligaNome(k))}</span><b>${n}</b></div>`).join('')}</div>` : ''}
   ${D && (D.log || []).length ? `<div class="pn small"><b>Última corrida</b><br>${D.log.map(esc).join('<br>')}</div>` : ''}`, true);
 }
-function exportar() {
+async function exportar() {
   if (!D) return toast('Sem dados para exportar');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'miss-ada', ver: APP_VER, t: Date.now(), dados: D }, null, 1)], { type: 'application/json' }));
+  toast('A juntar o arquivo dos últimos meses…');
+  const arquivo = {};
+  for (let i = 0; i < 3; i++) {
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i); const m = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    try { const r = await fetch(`https://raw.githubusercontent.com/juliomcm-tech/miss-ada/dados/arquivo/${m}.json?t=${Date.now()}`, { cache: 'no-store' }); if (r.ok) arquivo[m] = await r.json(); } catch (e) {}
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'miss-ada', ver: APP_VER, t: Date.now(), dados: D, arquivo }, null, 1)], { type: 'application/json' }));
   a.download = `miss-ada-${dayKey(Date.now())}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 function openSheet(title, html, short) { const b = $('#sheetBox'); b.className = 'box' + (short ? ' short' : ''); b.innerHTML = `<div class="sh"><h3>${title}</h3><button class="x" onclick="closeSheet()" aria-label="Fechar">${ic('x')}</button></div>${html}`; $('#sheet').classList.add('on'); b.scrollTop = 0; }

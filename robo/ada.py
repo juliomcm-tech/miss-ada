@@ -23,6 +23,68 @@ ORCAMENTO = 9000      # máximo de resumos da ESPN por corrida
 DEST_MIN = 0.80       # destaque = linha com 80% ou mais
 DEST_MERC = {'gol': (1.5, 3.5), 'can': (7.5, 12.5), 'ama': (2.5, 6.5), 'rem': (20.5, 28.5), 'bal': (6.5, 10.5), 'fal': (20.5, 28.5)}
 GRUPOS = ['gol', 'can', 'ama', 'rem', 'bal', 'fal', 'btts', 'ver', 'pen']
+# autocorreção: quando um escalão de percentagens (ex.: 80–90% nos cantos) tem jogos conferidos suficientes e o que aconteceu
+# se afasta do que ela disse, as previsões seguintes desse escalão são puxadas na direção certa (com travão)
+CORR_MIN = 40         # previsões conferidas num escalão antes de mexer
+CORR_K = 100          # travão: com 100 previsões conferidas corrige metade do desvio
+# boletim seguro do dia: no máximo uma seleção por jogo, cada uma com 82%+, juntas acima de 70%
+BOL_MIN_P = 0.82
+BOL_ALVO = 0.70
+BOL_MAX = 6
+BOL_MERC = ('gol', 'can', 'ama', 'bal', 'rem', 'btts')
+try:
+    from zoneinfo import ZoneInfo
+    LISBOA = ZoneInfo('Europe/Lisbon')
+except Exception:  # noqa: BLE001
+    LISBOA = timezone.utc
+
+
+def dia_lx(iso: str) -> str:
+    return F.utc(iso).astimezone(LISBOA).strftime('%Y-%m-%d')
+
+
+def correcao(agg: dict) -> dict:
+    """Desvio a somar em cada escalão, aprendido com as previsões BRUTAS já conferidas."""
+    out = {}
+    for g, B in (agg.get('cal_bruto') or {}).items():
+        d = [round((b[1] - b[2]) / (b[0] + CORR_K), 4) if b[0] >= CORR_MIN else 0.0 for b in B]
+        if any(d):
+            out[g] = d
+    return out
+
+
+def corrigir(pr: dict, corr: dict) -> dict:
+    out = {}
+    for k, p in pr.items():
+        C = corr.get(grupo(k))
+        if C:
+            p = min(0.99, max(0.01, p + C[min(9, int(p * 10))]))
+        out[k] = round(p, 4)
+    for m, Ls in M.LINES.items():          # as linhas continuam por ordem (mais de 9,5 nunca acima de mais de 8,5)
+        topo = 1.0
+        for L in Ls:
+            key = f'{m}>{L}'
+            if key in out:
+                out[key] = min(out[key], topo)
+                topo = out[key]
+    return out
+
+
+def montar_boletim(itens: list[dict]) -> dict | None:
+    cand = []
+    for it in itens:
+        ds = [d for d in it.get('dest', []) if d['m'] in BOL_MERC and d['p'] >= BOL_MIN_P]
+        if ds:
+            d = max(ds, key=lambda x: x['p'])
+            cand.append({**d, 'id': it['id'], 'liga': it['liga'], 'casa': it['casa'], 'fora': it['fora'], 'data': it['data']})
+    cand.sort(key=lambda c: -c['p'])
+    sel, prod = [], 1.0
+    for c in cand:
+        if len(sel) >= BOL_MAX or prod * c['p'] < BOL_ALVO:
+            continue
+        sel.append(c)
+        prod *= c['p']
+    return {'sel': sel, 'p': round(prod, 4)} if sel else None
 
 
 def ler(p: Path, defeito):
@@ -158,6 +220,7 @@ def main(pasta: str = 'dados') -> dict:
 
     # 3) previsões dos próximos jogos (congeladas no apito)
     ada = M.Ada([para_modelo(g) for g in hist.values()])
+    corr = correcao(agg)
     jogos = []
     vistos = set()
     for e in sorted(proximos, key=lambda e: e['data']):
@@ -170,7 +233,10 @@ def main(pasta: str = 'dados') -> dict:
             p = ada.prever(e['liga'], e['casa'], e['fora'], ko, arb)
             if not p:
                 continue
-            item = {**{k: e[k] for k in ('id', 'liga', 'data', 'casa', 'fora', 'lc', 'lf')}, **p, 'dest': destaques(p['pr']), 'feito_em': agora.isoformat(timespec='minutes')}
+            pr0 = p['pr']
+            p['pr'] = corrigir(pr0, corr)
+            item = {**{k: e[k] for k in ('id', 'liga', 'data', 'casa', 'fora', 'lc', 'lf')}, **p, 'pr0': pr0, 'corrigido': p['pr'] != pr0,
+                    'dest': destaques(p['pr']), 'feito_em': agora.isoformat(timespec='minutes')}
             item.pop('forca', None)
             prev[e['id']] = item
             jogos.append(item)
@@ -191,14 +257,14 @@ def main(pasta: str = 'dados') -> dict:
                 prev.pop(gid)               # adiado/cancelado: não conta
             continue
         res = {k: M.resultado(k, g) for k in pv['pr']}
-        for k, p in pv['pr'].items():
-            y = res.get(k)
-            if y is None:
-                continue
-            gk = grupo(k)
-            b = min(9, int(p * 10))
-            a = agg.setdefault('cal', {}).setdefault(gk, [[0, 0, 0.0] for _ in range(10)])
-            a[b][0] += 1; a[b][1] += int(y); a[b][2] = round(a[b][2] + p, 4)
+        for nome, PR in (('cal', pv['pr']), ('cal_bruto', pv.get('pr0') or pv['pr'])):
+            for k, p in PR.items():
+                y = res.get(k)
+                if y is None:
+                    continue
+                b = min(9, int(p * 10))
+                a = agg.setdefault(nome, {}).setdefault(grupo(k), [[0, 0, 0.0] for _ in range(10)])
+                a[b][0] += 1; a[b][1] += int(y); a[b][2] = round(a[b][2] + p, 4)
         dres = []
         for d in pv.get('dest', []):
             y = res.get(d['k'])
@@ -213,7 +279,7 @@ def main(pasta: str = 'dados') -> dict:
                'tot': {**tot, 'ver': sum(g['ver']), 'pen': g.get('pen')}, 'esp': {k: round(sum(v), 1) for k, v in pv['esp'].items()}, 'dest': dres,
                'derbi': bool(pv.get('derbi')), 'arbitro': (pv.get('arbitro') or {}).get('nome')}
         recentes.insert(0, reg)
-        arquivo[pv['data'][:7]].append({**reg, 'pr': pv['pr'], 'res': {k: v for k, v in res.items() if v is not None}})
+        arquivo[pv['data'][:7]].append({**reg, 'pr': pv['pr'], 'pr0': pv.get('pr0'), 'res': {k: v for k, v in res.items() if v is not None}})
         prev.pop(gid)
         conferidos += 1
     recentes = sorted(recentes, key=lambda r: r['data'], reverse=True)[:150]
@@ -224,13 +290,46 @@ def main(pasta: str = 'dados') -> dict:
         gravar(D / 'arquivo' / f'{mes}.json', A)
     log.append(f'conferidos agora: {conferidos}; por conferir: {len(prev)}')
 
-    # 5) publicar
+    # 5) boletim seguro: um por dia (hora de Lisboa), refeito até ao apito do primeiro jogo e depois congelado
+    bols = ler(D / 'boletins.json', {})
+    for dia in sorted({dia_lx(v['data']) for v in prev.values()}):
+        b = bols.get(dia)
+        if b and (b.get('res') or any(F.utc(s['data']) <= agora for s in b['sel'])):
+            continue                          # congelado
+        itens = [v for v in prev.values() if dia_lx(v['data']) == dia and F.utc(v['data']) > agora]
+        nb = montar_boletim(itens)
+        if nb:
+            bols[dia] = {**nb, 'dia': dia, 'feito_em': agora.isoformat(timespec='minutes')}
+        elif dia in bols:
+            bols.pop(dia)
+    for dia, b in bols.items():
+        if b.get('res') or not all(s['id'] in hist for s in b['sel']):
+            continue
+        oks = []
+        for s_ in b['sel']:
+            y = M.resultado(s_['k'], hist[s_['id']])
+            oks.append(None if y is None else (y if s_['lado'] == 'mais' else not y))
+        if any(o is None for o in oks):
+            continue
+        for s_, o in zip(b['sel'], oks):
+            s_['ok'] = o
+        b['res'] = all(oks)
+        st = agg.setdefault('boletins', [0, 0, 0.0])
+        st[0] += 1; st[1] += int(b['res']); st[2] = round(st[2] + b['p'], 4)
+    # boletins sem jogos conferidos ao fim de 5 dias (adiados): saem
+    for dia in [d for d, b in bols.items() if not b.get('res') and F.utc(max(s['data'] for s in b['sel'])) < agora - timedelta(days=5)]:
+        bols.pop(dia)
+    bols = dict(sorted(bols.items())[-120:])
+    agg['correcao'] = {g: {'n': sum(b[0] for b in (agg.get('cal_bruto') or {}).get(g, [])), 'max': round(max(abs(x) for x in d), 3)} for g, d in correcao(agg).items()}
+
+    # 6) publicar
     pub = {
         'atualizado': agora.isoformat(timespec='minutes'),
         'ligas': {k: {'nome': v, 'bandeira': F.BANDEIRA.get(k.split('.')[0], '')} for k, v in F.LIGAS.items()},
-        'jogos': sorted(jogos, key=lambda j: j['data']),
+        'jogos': [{k: v for k, v in j.items() if k != 'pr0'} for j in sorted(jogos, key=lambda j: j['data'])],
         'estatisticas': agg,
         'recentes': recentes[:60],
+        'boletins': [bols[d] for d in sorted(bols, reverse=True)[:30]],
         'historia': {'jogos': len(hist), 'com_arbitro': sum(1 for g in hist.values() if g.get('ref')),
                      'por_liga': dict(Counter(g['liga'] for g in hist.values()))},
         'log': log,
@@ -240,6 +339,7 @@ def main(pasta: str = 'dados') -> dict:
     gravar(D / 'previsoes.json', prev)
     gravar(D / 'estatisticas.json', agg, compacto=False)
     gravar(D / 'recentes.json', recentes)
+    gravar(D / 'boletins.json', bols)
     gravar(D / 'ada.json', pub)
     print('\n'.join(log))
     return pub

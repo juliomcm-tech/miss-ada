@@ -2,7 +2,7 @@
    - a app (index.html): rede primeiro; sem rede → a guardada
    - ícones, manifesto, imagens e tipo de letra: guardados
    - dados do robô (raw.githubusercontent.com): nunca guardados aqui (a app guarda a última cópia) */
-const VERSION = 'ada-v1.0.0';
+const VERSION = 'ada-v1.1.0';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './boneco.webp', './cara.webp', './outfit.woff2'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('ada-') && k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

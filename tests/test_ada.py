@@ -94,6 +94,34 @@ class Destaques(unittest.TestCase):
         self.assertEqual((g['lado'], g['L']), ('menos', 3.5))       # «menos de 3,5 golos» 85%
 
 
+class Autocorrecao(unittest.TestCase):
+    def test_puxa_na_direcao_certa(self):
+        B = [[0, 0, 0.0] for _ in range(10)]
+        B[8] = [300, 210, 255.0]            # disse ~85%, aconteceu 70%
+        corr = A.correcao({'cal_bruto': {'can': B}})
+        self.assertLess(corr['can'][8], -0.08)
+        pr = {f'can>{L}': p for L, p in zip(M.LINES['can'], [0.95, 0.9, 0.85, 0.7, 0.5, 0.3, 0.15])}
+        c = A.corrigir(pr, corr)
+        self.assertLess(c['can>8.5'], 0.85)
+        self.assertEqual(c['can>10.5'], 0.5)                     # escalões sem desvio ficam iguais
+        ps = [c[f'can>{L}'] for L in M.LINES['can']]
+        self.assertEqual(ps, sorted(ps, reverse=True))           # a ordem das linhas mantém-se
+
+    def test_sem_dados_nao_mexe(self):
+        B = [[10, 2, 8.5]] + [[0, 0, 0.0]] * 9
+        self.assertEqual(A.correcao({'cal_bruto': {'ama': B}}), {})
+
+
+class Boletim(unittest.TestCase):
+    def test_alvo_70(self):
+        it = lambda i, p, m='can': {'id': str(i), 'liga': 'por.1', 'casa': f'C{i}', 'fora': f'F{i}', 'data': '2026-12-10T20:00Z',
+                                     'dest': [{'k': f'{m}>8.5', 'lado': 'mais', 'm': m, 'L': 8.5, 'p': p}]}
+        b = A.montar_boletim([it(1, 0.9), it(2, 0.88), it(3, 0.86), it(4, 0.81), it(5, 0.95, 'fal')])
+        self.assertEqual([s['id'] for s in b['sel']], ['1', '2'])   # 0,9×0,88=0,79; ×0,86=0,68 < 70%; 81% e faltas ficam de fora
+        self.assertGreaterEqual(b['p'], 0.70)
+        self.assertIsNone(A.montar_boletim([it(4, 0.81)]))
+
+
 class Robo(unittest.TestCase):
     def test_congelar_e_conferir(self):
         agora = datetime(2026, 12, 9, 12, tzinfo=timezone.utc)
@@ -141,6 +169,10 @@ class Robo(unittest.TestCase):
                 self.assertEqual(p2['recentes'][0]['tot']['ama'], 7)
                 self.assertIn('cal', p2['estatisticas'])
                 self.assertTrue(Path(tmp, 'arquivo', f'{ko:%Y-%m}.json').exists())
+                self.assertIn('cal_bruto', p2['estatisticas'])
+                if p1['boletins']:                                   # boletim do dia conferido
+                    self.assertIn('res', p2['boletins'][0])
+                    self.assertEqual(p2['estatisticas']['boletins'][0], 1)
                 # a previsão congelada não muda depois do apito
                 self.assertEqual(A.ler(Path(tmp, 'previsoes.json'), {}), {})
         finally:
