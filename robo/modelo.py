@@ -19,6 +19,10 @@ KEYS = ['gol', 'can', 'ama', 'rem', 'bal', 'fal']
 NOMES = {'gol': 'golos', 'can': 'cantos', 'ama': 'cartões amarelos', 'rem': 'remates', 'bal': 'remates à baliza', 'fal': 'faltas'}
 LINES = {'gol': [0.5, 1.5, 2.5, 3.5, 4.5], 'can': [6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5], 'ama': [1.5, 2.5, 3.5, 4.5, 5.5, 6.5],
          'rem': [18.5, 20.5, 22.5, 24.5, 26.5, 28.5], 'bal': [5.5, 6.5, 7.5, 8.5, 9.5, 10.5], 'fal': [18.5, 20.5, 22.5, 24.5, 26.5, 28.5]}
+# linhas de cada equipa (cantos, remates e remates à baliza de uma só equipa)
+EQ_KEYS = ['can', 'rem', 'bal']
+EQ_LINES = {'can': [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5], 'rem': [6.5, 8.5, 10.5, 12.5, 14.5, 16.5], 'bal': [1.5, 2.5, 3.5, 4.5, 5.5, 6.5]}
+EUROPA = {'uefa.champions', 'uefa.europa', 'uefa.europa.conf'}
 HALF = 250.0      # dias: meia-vida do peso de um jogo
 PRIOR = 20.0      # jogos «fictícios» na média da liga
 JANELA = 800      # dias de história usados
@@ -117,10 +121,26 @@ class Ada:
 
     def prever(self, liga: str, casa: str, fora: str, d0: datetime, arbitro: str | None = None) -> dict | None:
         G = self._hist(liga, d0)
-        if len(G) < MIN_JOGOS:
+        euro = liga in EUROPA
+        if len(G) < (60 if euro else MIN_JOGOS):
             return None
         W = [0.5 ** (_dias(d0, g['d']) / HALF) for g in G]
         SW = sum(W)
+        # competições europeias: as equipas vêm de ligas diferentes, por isso a força de cada uma vem de TODOS os jogos dela
+        # (cada jogo comparado com a média da sua própria competição); os europeus pesam o dobro e os da liga
+        # nacional são puxados para a média (uma liga fraca infla os números)
+        if euro:
+            TG = self._todas(d0)
+            medias = {}
+
+            def media(lg):
+                if lg not in medias:
+                    GL = [g for g in TG if g['liga'] == lg]
+                    ww = [0.5 ** (_dias(d0, g['d']) / HALF) for g in GL]
+                    sw = sum(ww) or 1.0
+                    medias[lg] = {k: (max(0.05, sum(w * g['st'][k][0] for w, g in zip(ww, GL)) / sw), max(0.05, sum(w * g['st'][k][1] for w, g in zip(ww, GL)) / sw)) for k in KEYS}
+                return medias[lg]
+            jogos_eq = {t: [g for g in TG if t in (g['h'], g['a'])] for t in (casa, fora)}
         esp, forca = {}, {}
         for k in KEYS:
             mh = sum(w * g['st'][k][0] for w, g in zip(W, G)) / SW
@@ -129,6 +149,18 @@ class Ada:
             def rate(team):
                 fa = fd = wa = 0.0
                 n = 0
+                if euro:
+                    for g in jogos_eq[team]:
+                        lmh, lma = media(g['liga'])[k]
+                        w = 0.5 ** (_dias(d0, g['d']) / HALF) * (2.0 if g['liga'] in EUROPA else 1.0)
+                        if g['h'] == team:
+                            ra, rd = g['st'][k][0] / lmh, g['st'][k][1] / lma
+                        else:
+                            ra, rd = g['st'][k][1] / lma, g['st'][k][0] / lmh
+                        if g['liga'] not in EUROPA:
+                            ra, rd = 1 + 0.6 * (ra - 1), 1 + 0.6 * (rd - 1)
+                        fa += w * ra; fd += w * rd; wa += w; n += 1
+                    return (fa + PRIOR) / (wa + PRIOR), (fd + PRIOR) / (wa + PRIOR), n
                 for w, g in zip(W, G):
                     if g['h'] == team:
                         fa += w * g['st'][k][0] / mh; fd += w * g['st'][k][1] / ma; wa += w; n += 1
@@ -139,8 +171,8 @@ class Ada:
             aa, da, na = rate(fora)
             esp[k] = [mh * ah * da, ma * aa * dh]
             forca[k] = {'casa': [round(ah, 3), round(dh, 3)], 'fora': [round(aa, 3), round(da, 3)]}
-        n_casa = sum(1 for g in G if casa in (g['h'], g['a']))
-        n_fora = sum(1 for g in G if fora in (g['h'], g['a']))
+        n_casa = len(jogos_eq[casa]) if euro else sum(1 for g in G if casa in (g['h'], g['a']))
+        n_fora = len(jogos_eq[fora]) if euro else sum(1 for g in G if fora in (g['h'], g['a']))
 
         # médias da liga para vermelhos e penáltis
         lg_ama = sum(w * sum(g['st']['ama']) for w, g in zip(W, G)) / SW
@@ -199,6 +231,24 @@ class Ada:
             v = sum((x - m) ** 2 for x in tot) / len(tot)
             disp[k] = max(1.0, v / m)
 
+        # dispersão de cada equipa num jogo (casa e fora juntas)
+        # (variância à volta da média de cada equipa, para não contar como «acaso» a diferença entre equipas)
+        disp_eq = {}
+        GG = G[-600:]
+        for k in EQ_KEYS:
+            por_eq = {}
+            for g in GG:
+                por_eq.setdefault((g['h'], 0), []).append(g['st'][k][0])
+                por_eq.setdefault((g['a'], 1), []).append(g['st'][k][1])
+            num = den = 0.0
+            for xs in por_eq.values():
+                if len(xs) < 4:
+                    continue
+                m = sum(xs) / len(xs)
+                num += sum((x - m) ** 2 for x in xs) * len(xs) / (len(xs) - 1)
+                den += sum(xs)
+            disp_eq[k] = max(1.0, num / den) if den else 1.0
+
         # totais esperados com ajustes
         mult = {k: 1.0 for k in KEYS}
         if der:
@@ -216,6 +266,10 @@ class Ada:
             dk = 1.0 if k == 'gol' else disp[k] * (0.92 if (k == 'ama' and arb and arb['jogos']) else 1.0)
             for L in LINES[k]:
                 pr[f'{k}>{L}'] = round(mais_de(L, mu, dk), 4)
+        for k in EQ_KEYS:   # linhas de cada equipa
+            for lado, mu in (('c', esp[k][0]), ('f', esp[k][1])):
+                for L in EQ_LINES[k]:
+                    pr[f'{k}_{lado}>{L}'] = round(mais_de(L, mu, disp_eq[k]), 4)
         lh, la = esp['gol']
         pr['btts'] = round((1 - math.exp(-lh)) * (1 - math.exp(-la)), 4)
         # golos de cada equipa
@@ -234,6 +288,7 @@ class Ada:
             'media_liga': {'ama': round(lg_ama, 2), 'ver': round(lg_ver, 3), 'pen': round(lg_pen, 3) if lg_pen is not None else None},
             'amostra': {'casa': n_casa, 'fora': n_fora, 'liga': len(G)},
             'forca': forca,
+            'europa': euro,
         }
 
 
@@ -250,6 +305,11 @@ def resultado(pr_key: str, jogo: dict) -> bool | None:
     if pr_key == 'pen':
         return None if jogo.get('pen') is None else jogo['pen'] > 0
     k, L = pr_key.split('>')
+    if '_' in k:
+        base, lado = k.split('_')
+        if base not in EQ_KEYS or lado not in ('c', 'f'):
+            return None
+        return jogo['st'][base][0 if lado == 'c' else 1] > float(L)
     if k not in KEYS:
         return None
     return sum(jogo['st'][k]) > float(L)

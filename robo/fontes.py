@@ -19,8 +19,9 @@ LIGAS = {
     'por.1': 'Liga Portugal', 'eng.1': 'Premier League', 'eng.2': 'Championship', 'esp.1': 'La Liga', 'esp.2': 'La Liga 2',
     'ita.1': 'Serie A', 'ita.2': 'Serie B', 'ger.1': 'Bundesliga', 'ger.2': '2. Bundesliga', 'fra.1': 'Ligue 1', 'fra.2': 'Ligue 2',
     'ned.1': 'Eredivisie', 'sco.1': 'Escócia', 'tur.1': 'Turquia',
+    'uefa.champions': 'Liga dos Campeões', 'uefa.europa': 'Liga Europa', 'uefa.europa.conf': 'Liga Conferência',
 }
-BANDEIRA = {'por': '🇵🇹', 'eng': '🏴󠁧󠁢󠁥󠁮󠁧󠁿', 'esp': '🇪🇸', 'ita': '🇮🇹', 'ger': '🇩🇪', 'fra': '🇫🇷', 'ned': '🇳🇱', 'sco': '🏴󠁧󠁢󠁳󠁣󠁴󠁿', 'tur': '🇹🇷'}
+BANDEIRA = {'por': '🇵🇹', 'eng': '🏴󠁧󠁢󠁥󠁮󠁧󠁿', 'esp': '🇪🇸', 'ita': '🇮🇹', 'ger': '🇩🇪', 'fra': '🇫🇷', 'ned': '🇳🇱', 'sco': '🏴󠁧󠁢󠁳󠁣󠁴󠁿', 'tur': '🇹🇷', 'uefa': '🇪🇺'}
 # football-data: divisão → liga ESPN (só estas trazem árbitro)
 FD_DIV = {'E0': 'eng.1', 'E1': 'eng.2', 'SC0': 'sco.1'}
 

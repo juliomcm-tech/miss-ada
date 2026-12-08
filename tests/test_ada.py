@@ -122,6 +122,47 @@ class Boletim(unittest.TestCase):
         self.assertIsNone(A.montar_boletim([it(4, 0.81)]))
 
 
+class Prioridade(unittest.TestCase):
+    def test_cantos_antes_dos_cartoes(self):
+        it = {'id': '1', 'liga': 'por.1', 'casa': 'A', 'fora': 'B', 'data': '2026-12-10T20:00Z',
+              'dest': [{'k': 'ama>2.5', 'lado': 'mais', 'm': 'ama', 'L': 2.5, 'p': 0.95}, {'k': 'can_c>3.5', 'lado': 'mais', 'm': 'can_c', 'L': 3.5, 'p': 0.85}]}
+        b = A.montar_boletim([it])
+        self.assertEqual(b['sel'][0]['m'], 'can_c')
+        self.assertIsNone(A.montar_boletim([{**it, 'europa': True}]))   # europeus fora do boletim
+
+    def test_destaques_por_familia(self):
+        pr = {'can_c>3.5': 0.86, 'can_c>4.5': 0.7, 'ama>2.5': 0.9, 'rem_f>8.5': 0.84, 'gol>1.5': 0.81}
+        d = A.destaques(pr, 'Benfica', 'Arouca')
+        self.assertEqual([x['fam'] for x in d], ['can', 'rem', 'gol', 'ama'])
+        self.assertEqual(d[0]['eq'], 'Benfica'); self.assertEqual(d[1]['eq'], 'Arouca')
+        self.assertEqual(A.grupo('can_c>3.5'), 'can_eq'); self.assertEqual(A.grupo('gol_casa>0.5'), 'gol')
+
+    def test_linhas_de_equipa(self):
+        H = historia()
+        ada = M.Ada([A.para_modelo(g) for g in H])
+        p = ada.prever('por.1', 'Benfica', 'Casa Pia', datetime(2026, 12, 2, tzinfo=timezone.utc))
+        ps = [p['pr'][f'can_c>{L}'] for L in M.EQ_LINES['can']]
+        self.assertEqual(ps, sorted(ps, reverse=True))
+        g = {'st': {'gol': [1, 0], 'can': [6, 2], 'ama': [1, 1], 'rem': [15, 7], 'bal': [5, 2], 'fal': [10, 10]}, 'ver': [0, 0], 'pen': 0}
+        self.assertTrue(M.resultado('can_c>5.5', g)); self.assertFalse(M.resultado('can_f>2.5', g)); self.assertTrue(M.resultado('rem_f>6.5', g))
+
+    def test_europa(self):
+        H = historia(400)
+        rnd = random.Random(3)
+        d0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        for i in range(80):   # jogos europeus com equipas de duas ligas
+            h, a = rnd.choice(EQ[:3]), rnd.choice(['Ajax', 'PSV', 'Feyenoord'])
+            if i % 2: h, a = a, h
+            H.append(jogo_falso(5000 + i, d0 - timedelta(days=200 - i * 2), h, a, rnd, liga='uefa.europa'))
+        for i in range(150):
+            h, a = rnd.sample(['Ajax', 'PSV', 'Feyenoord', 'Twente'], 2)
+            H.append(jogo_falso(6000 + i, d0 - timedelta(days=300 - i * 2), h, a, rnd, liga='ned.1'))
+        ada = M.Ada([A.para_modelo(g) for g in H])
+        p = ada.prever('uefa.europa', 'FC Porto', 'Ajax', d0 + timedelta(days=1))
+        self.assertIsNotNone(p); self.assertTrue(p['europa'])
+        self.assertGreater(p['amostra']['casa'], 20)
+
+
 class Robo(unittest.TestCase):
     def test_congelar_e_conferir(self):
         agora = datetime(2026, 12, 9, 12, tzinfo=timezone.utc)

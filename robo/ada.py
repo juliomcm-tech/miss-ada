@@ -21,7 +21,12 @@ INICIO = datetime(2025, 7, 1, tzinfo=timezone.utc)   # história usada (época p
 HORAS = 60            # prevê os jogos das próximas 60 horas
 ORCAMENTO = 9000      # máximo de resumos da ESPN por corrida
 DEST_MIN = 0.80       # destaque = linha com 80% ou mais
-DEST_MERC = {'gol': (1.5, 3.5), 'can': (7.5, 12.5), 'ama': (2.5, 6.5), 'rem': (20.5, 28.5), 'bal': (6.5, 10.5), 'fal': (20.5, 28.5)}
+DEST_MERC = {'gol': (1.5, 3.5), 'can': (7.5, 12.5), 'ama': (2.5, 6.5), 'rem': (20.5, 28.5), 'bal': (6.5, 10.5), 'fal': (20.5, 28.5),
+             'can_c': (2.5, 6.5), 'can_f': (2.5, 6.5), 'rem_c': (8.5, 16.5), 'rem_f': (8.5, 16.5), 'bal_c': (2.5, 6.5), 'bal_f': (2.5, 6.5)}
+# famílias por ordem de prioridade: na Betano (Portugal) há cantos e remates, mas não cartões → os cartões ficam em 4.º
+FAMILIAS = [('can', ('can', 'can_c', 'can_f')), ('rem', ('rem', 'rem_c', 'rem_f', 'bal', 'bal_c', 'bal_f')), ('gol', ('gol', 'btts')),
+            ('ama', ('ama',)), ('fal', ('fal',))]
+FAM_DE = {m: f for f, ms in FAMILIAS for m in ms}
 GRUPOS = ['gol', 'can', 'ama', 'rem', 'bal', 'fal', 'btts', 'ver', 'pen']
 # autocorreção: quando um escalão de percentagens (ex.: 80–90% nos cantos) tem jogos conferidos suficientes e o que aconteceu
 # se afasta do que ela disse, as previsões seguintes desse escalão são puxadas na direção certa (com travão)
@@ -31,7 +36,7 @@ CORR_K = 100          # travão: com 100 previsões conferidas corrige metade do
 BOL_MIN_P = 0.82
 BOL_ALVO = 0.70
 BOL_MAX = 6
-BOL_MERC = ('gol', 'can', 'ama', 'bal', 'rem', 'btts')
+BOL_FAM = ('can', 'rem', 'gol', 'ama')   # prioridade no boletim: cantos, remates, golos e só depois cartões
 try:
     from zoneinfo import ZoneInfo
     LISBOA = ZoneInfo('Europe/Lisbon')
@@ -73,11 +78,15 @@ def corrigir(pr: dict, corr: dict) -> dict:
 def montar_boletim(itens: list[dict]) -> dict | None:
     cand = []
     for it in itens:
-        ds = [d for d in it.get('dest', []) if d['m'] in BOL_MERC and d['p'] >= BOL_MIN_P]
-        if ds:
-            d = max(ds, key=lambda x: x['p'])
-            cand.append({**d, 'id': it['id'], 'liga': it['liga'], 'casa': it['casa'], 'fora': it['fora'], 'data': it['data']})
-    cand.sort(key=lambda c: -c['p'])
+        if it.get('europa'):
+            continue                                  # competições europeias: menos testadas, ficam de fora
+        for fam in BOL_FAM:                           # a primeira família (por prioridade) que tiver 82%+
+            ds = [d for d in it.get('dest', []) if FAM_DE.get(d['m']) == fam and d['p'] >= BOL_MIN_P]
+            if ds:
+                d = max(ds, key=lambda x: x['p'])
+                cand.append({**d, 'id': it['id'], 'liga': it['liga'], 'casa': it['casa'], 'fora': it['fora'], 'data': it['data']})
+                break
+    cand.sort(key=lambda c: (BOL_FAM.index(FAM_DE[c['m']]), -c['p']))
     sel, prod = [], 1.0
     for c in cand:
         if len(sel) >= BOL_MAX or prod * c['p'] < BOL_ALVO:
@@ -100,29 +109,44 @@ def gravar(p: Path, obj, compacto=True):
 
 
 def grupo(k: str) -> str:
-    return k.split('>')[0] if '>' in k and not k.startswith('gol_') else ('gol' if k.startswith('gol_') else k)
+    if k.startswith('gol_'):
+        return 'gol'
+    b = k.split('>')[0]
+    return b.split('_')[0] + '_eq' if b[-2:] in ('_c', '_f') else b
 
 
-def destaques(pr: dict) -> list[dict]:
-    """Por mercado, a linha mais «apertada» que ainda tem 80%+ (mais de ou menos de)."""
-    out = []
-    for k, (lo, hi) in DEST_MERC.items():
+def destaques(pr: dict, casa: str = '', fora: str = '') -> list[dict]:
+    """Por mercado, a linha mais «apertada» que ainda tem 80%+ (mais de ou menos de); depois, um por família
+    (cantos, remates, golos, cartões, faltas), o mais seguro de cada uma."""
+    cand_m = []
+    for m, (lo, hi) in DEST_MERC.items():
+        base = m.split('_')[0]
+        Ls = M.EQ_LINES[base] if '_' in m else M.LINES[m]
         cand = []
-        for L in M.LINES[k]:
-            p = pr.get(f'{k}>{L}')
+        for L in Ls:
+            p = pr.get(f'{m}>{L}')
             if p is None or L < lo or L > hi:
                 continue
             if p >= DEST_MIN:
-                cand.append({'k': f'{k}>{L}', 'lado': 'mais', 'm': k, 'L': L, 'p': p})
+                cand.append({'k': f'{m}>{L}', 'lado': 'mais', 'm': m, 'L': L, 'p': p})
             if 1 - p >= DEST_MIN:
-                cand.append({'k': f'{k}>{L}', 'lado': 'menos', 'm': k, 'L': L, 'p': round(1 - p, 4)})
+                cand.append({'k': f'{m}>{L}', 'lado': 'menos', 'm': m, 'L': L, 'p': round(1 - p, 4)})
         if cand:
-            out.append(min(cand, key=lambda c: c['p']))
+            cand_m.append(min(cand, key=lambda c: c['p']))
     b = pr.get('btts')
     if b is not None and (b >= DEST_MIN or 1 - b >= DEST_MIN):
-        out.append({'k': 'btts', 'lado': 'mais' if b >= DEST_MIN else 'menos', 'm': 'btts', 'L': 0, 'p': b if b >= DEST_MIN else round(1 - b, 4)})
-    ordem = ['gol', 'can', 'ama', 'bal', 'rem', 'btts', 'fal']   # os mercados mais usados primeiro
-    out.sort(key=lambda c: (ordem.index(c['m']), -c['p']))
+        cand_m.append({'k': 'btts', 'lado': 'mais' if b >= DEST_MIN else 'menos', 'm': 'btts', 'L': 0, 'p': b if b >= DEST_MIN else round(1 - b, 4)})
+    out = []
+    for fam, _ in FAMILIAS:
+        cs = [c for c in cand_m if FAM_DE[c['m']] == fam]
+        if cs:
+            c = max(cs, key=lambda x: x['p'])
+            c['fam'] = fam
+            if c['m'].endswith('_c'):
+                c['eq'] = casa
+            elif c['m'].endswith('_f'):
+                c['eq'] = fora
+            out.append(c)
     return out[:4]
 
 
@@ -236,7 +260,7 @@ def main(pasta: str = 'dados') -> dict:
             pr0 = p['pr']
             p['pr'] = corrigir(pr0, corr)
             item = {**{k: e[k] for k in ('id', 'liga', 'data', 'casa', 'fora', 'lc', 'lf')}, **p, 'pr0': pr0, 'corrigido': p['pr'] != pr0,
-                    'dest': destaques(p['pr']), 'feito_em': agora.isoformat(timespec='minutes')}
+                    'dest': destaques(p['pr'], e['casa'], e['fora']), 'feito_em': agora.isoformat(timespec='minutes')}
             item.pop('forca', None)
             prev[e['id']] = item
             jogos.append(item)
@@ -271,7 +295,7 @@ def main(pasta: str = 'dados') -> dict:
             if y is None:
                 continue
             ok = y if d['lado'] == 'mais' else not y
-            s = agg.setdefault('dest', {}).setdefault(d['m'], [0, 0, 0.0])
+            s = agg.setdefault('dest', {}).setdefault(grupo(d['k']), [0, 0, 0.0])
             s[0] += 1; s[1] += int(ok); s[2] = round(s[2] + d['p'], 4)
             dres.append({**d, 'ok': ok})
         tot = {k: sum(v) for k, v in g['st'].items()}

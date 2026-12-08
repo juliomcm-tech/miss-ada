@@ -174,7 +174,7 @@ select.sel option{background:#141b40}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VER = '1.1.1';
+const APP_VER = '1.2.0';
 const DATA_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/miss-ada/dados/ada.json?t=${Date.now()}`;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -195,10 +195,13 @@ function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('o
 const MERC = {
   gol: { n: 'Golos', u: 'golos', e: '⚽' }, can: { n: 'Cantos', u: 'cantos', e: '🚩' }, ama: { n: 'Cartões amarelos', u: 'cartões', e: '🟨' },
   rem: { n: 'Remates', u: 'remates', e: '🎯' }, bal: { n: 'Remates à baliza', u: 'remates à baliza', e: '🥅' }, fal: { n: 'Faltas', u: 'faltas', e: '🦵' },
-  btts: { n: 'Ambas marcam', u: '', e: '🤝' }
+  btts: { n: 'Ambas marcam', u: '', e: '🤝' },
+  can_eq: { n: 'Cantos de uma equipa', u: 'cantos', e: '🚩' }, rem_eq: { n: 'Remates de uma equipa', u: 'remates', e: '🎯' }, bal_eq: { n: 'À baliza de uma equipa', u: 'remates à baliza', e: '🥅' }
 };
+['can', 'rem', 'bal'].forEach(k => { MERC[k + '_c'] = MERC[k + '_f'] = { ...MERC[k + '_eq'] }; });
+const EQ_LINES = { can: [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5], rem: [6.5, 8.5, 10.5, 12.5, 14.5, 16.5], bal: [1.5, 2.5, 3.5, 4.5, 5.5, 6.5] };
 const LINES = { gol: [0.5, 1.5, 2.5, 3.5, 4.5], can: [6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5], ama: [1.5, 2.5, 3.5, 4.5, 5.5, 6.5], rem: [18.5, 20.5, 22.5, 24.5, 26.5, 28.5], bal: [5.5, 6.5, 7.5, 8.5, 9.5, 10.5], fal: [18.5, 20.5, 22.5, 24.5, 26.5, 28.5] };
-const destTxt = d => d.m === 'btts' ? (d.lado === 'mais' ? 'Ambas marcam' : 'Não marcam as duas') : `${d.lado === 'mais' ? 'Mais' : 'Menos'} de ${lin(d.L)} ${MERC[d.m].u}`;
+const destTxt = d => d.m === 'btts' ? (d.lado === 'mais' ? 'Ambas marcam' : 'Não marcam as duas') : `${d.lado === 'mais' ? 'Mais' : 'Menos'} de ${lin(d.L)} ${MERC[d.m].u}${d.eq ? ' do ' + d.eq : ''}`;
 
 /* ícones (traço simples, desenho próprio) */
 const ICP = {
@@ -327,7 +330,7 @@ function bolPanel(b) {
   return `<div class="pn hl">${pnH(ic('shield') + ' Boletim seguro da Ada', `${esc(dayName(b.dia))} · ${comecou ? 'congelado' : 'até ao 1.º apito'}`)}
     ${b.sel.map(s => `<div class="why" style="cursor:pointer" onclick="openJogo('${s.id}')"><span>${MERC[s.m].e} ${esc(destTxt(s))}<br><span class="small muted">${esc(s.casa)} – ${esc(s.fora)} · ${hh(s.data)}</span></span><b>${pct(s.p)}</b></div>`).join('')}
     <div class="why"><span><b>Tudo certo</b> (${b.sel.length} seleç${b.sel.length > 1 ? 'ões' : 'ão'})</span><b style="color:var(--red2)">${pct(b.p)}</b></div>
-    <p class="small muted">Uma seleção por jogo, cada uma com 82% ou mais, juntas acima de 70%. Em cada 10 boletins assim, uns 3 falham.</p></div>`;
+    <p class="small muted">Uma seleção por jogo, cada uma com 82% ou mais, juntas acima de 70%. Prioridade: cantos, depois remates, golos e só no fim cartões. Em cada 10 boletins assim, uns 3 falham.</p></div>`;
 }
 function viewInicio() {
   const J = jogos().filter(j => !j.estado || j.estado === 'pre'), hoje = J.filter(j => dayKey(j.data) === dayKey(Date.now()));
@@ -375,6 +378,13 @@ function linhas(j, k) {
     return `<div class="ln ${p >= 0.8 ? 'hot' : p <= 0.2 ? 'cold' : ''}"><span>${lin(L)}</span><span class="bar"><i style="width:${Math.round(p * 100)}%"></i></span><span class="p">${pct(p)}</span><span class="p m">${pct(1 - p)}</span></div>`;
   }).join('');
 }
+function linhasEq(j, k) {
+  const pr = j.pr || {}, row = (lado, nome) => `<div class="mk small" style="margin:10px 0 2px">${esc(nome)}</div><div class="lnh"><span>Linha</span><span></span><span>Mais</span><span>Menos</span></div>` + EQ_LINES[k].map(L => {
+    const p = pr[`${k}_${lado}>${L}`]; if (p == null) return '';
+    return `<div class="ln ${p >= 0.8 ? 'hot' : p <= 0.2 ? 'cold' : ''}"><span>${lin(L)}</span><span class="bar"><i style="width:${Math.round(p * 100)}%"></i></span><span class="p">${pct(p)}</span><span class="p m">${pct(1 - p)}</span></div>`;
+  }).join('');
+  return pr[`${k}_c>${EQ_LINES[k][2]}`] == null ? '' : row('c', j.casa) + row('f', j.fora);
+}
 function openJogo(id) {
   const j = (D.jogos || []).find(x => x.id === id); if (!j) return;
   const E = j.esp || {}, pr = j.pr || {}, a = j.arbitro, der = j.derbi;
@@ -384,6 +394,7 @@ function openJogo(id) {
   if (a && a.jogos) fat.push(`<div class="why"><span>🧑‍⚖️ ${esc(a.nome)} · ${a.jogos} jogos${a.cart_jogo != null ? `, ${num(a.cart_jogo, 1)} amarelos por jogo` : ''}</span><b>${a.ama >= 1 ? '+' : ''}${Math.round((a.ama - 1) * 100)}% cartões</b></div>`);
   else if (a) fat.push(`<div class="why"><span>🧑‍⚖️ ${esc(a.nome)}</span><b class="muted">sem jogos na base</b></div>`);
   else fat.push(`<div class="why"><span>🧑‍⚖️ Árbitro</span><b class="muted">ainda não se sabe</b></div>`);
+  if (j.europa) fat.push(`<div class="why"><span>🇪🇺 Competição europeia: equipas de ligas diferentes</span><b class="muted">menos preciso</b></div>`);
   const am = j.amostra || {};
   openSheet(`${esc(j.casa)} – ${esc(j.fora)}`, `<div class="small muted">${esc(ligaNome(j.liga))} · ${dayName(dayKey(j.data))} às ${hh(j.data)}</div>
   <div class="vs"><div class="t">${logo(j.casa, j.lc, 'lg')}<b>${esc(j.casa)}</b></div><div class="x2">vs</div><div class="t">${logo(j.fora, j.lf, 'lg')}<b>${esc(j.fora)}</b></div></div>
@@ -391,7 +402,7 @@ function openJogo(id) {
     <div class="esp" style="margin-top:6px"><div class="c"><b>${pct(pr.btts)}</b><small>ambas marcam</small></div><div class="c"><b>${pct(pr.ver)}</b><small>há vermelho</small></div><div class="c"><b>${pct(pr.pen)}</b><small>há penálti</small></div></div></div>
   ${(j.dest || []).length ? `<div class="pn">${pnH(ic('star') + ' Mais prováveis')}${j.dest.map(d => `<div class="why"><span>${MERC[d.m].e} ${esc(destTxt(d))}</span><b>${pct(d.p)}</b></div>`).join('')}</div>` : ''}
   <div class="pn">${pnH('Ajustes')}${fat.join('')}<p class="small muted">Base: ${am.casa || 0} jogos do ${esc(j.casa)} e ${am.fora || 0} do ${esc(j.fora)} (${am.liga || 0} jogos da liga). Os jogos recentes contam mais.</p></div>
-  ${['gol', 'can', 'ama', 'rem', 'bal', 'fal'].map(k => `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k].n}<span class="muted small" style="margin-left:auto">esperados ${E[k] ? num(E[k][0] + E[k][1], 1) : '—'}</span></div>${linhas(j, k)}</div>`).join('')}
+  ${['can', 'rem', 'bal', 'gol', 'ama', 'fal'].map(k => `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k].n}${k === 'ama' ? ' <span class="tg">não há na Betano</span>' : ''}<span class="muted small" style="margin-left:auto">esperados ${E[k] ? num(E[k][0] + E[k][1], 1) : '—'}</span></div>${linhas(j, k)}</div>${EQ_LINES[k] ? `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k + '_eq'].n.replace('uma equipa', 'cada equipa')}<span class="muted small" style="margin-left:auto">${E[k] ? `${num(E[k][0], 1)} – ${num(E[k][1], 1)}` : ''}</span></div>${linhasEq(j, k)}</div>` : ''}`).join('')}
   <div class="pn">${pnH('Golos de cada equipa')}<div class="why"><span>${esc(j.casa)} marca</span><b>${pct(pr['gol_casa>0.5'])}</b></div><div class="why"><span>${esc(j.fora)} marca</span><b>${pct(pr['gol_fora>0.5'])}</b></div></div>
   <p class="small muted" style="text-align:center">Previsão feita ${j.feito_em ? ago(j.feito_em) : ''} e congelada no apito para ser conferida depois.</p>`);
 }
@@ -439,6 +450,8 @@ function viewMais() {
 function openHow() {
   openSheet('Como funciona', `<div class="pn"><b>1. A força de cada equipa.</b> Para golos, cantos, amarelos, remates, remates à baliza e faltas, a Ada vê quanto cada equipa faz e sofre em relação à média da liga. Os jogos recentes contam mais; com poucos jogos, puxa para a média.</div>
   <div class="pn"><b>2. O jogo.</b> Junta o ataque de uma com a defesa da outra e calcula quantos se esperam. Daí sai a percentagem de cada linha (mais ou menos de 8,5 cantos, por exemplo).</div>
+  <div class="pn"><b>Cantos e remates primeiro.</b> Na Betano (Portugal) há mercados de cantos e de remates, totais e de cada equipa, mas não de cartões. Por isso os destaques e o boletim seguro dão prioridade aos cantos, depois aos remates e golos; os cartões ficam em 4.º lugar, só para informação.</div>
+  <div class="pn"><b>Competições europeias.</b> Liga dos Campeões, Liga Europa e Conferência entram com a força de cada equipa medida em todos os jogos dela. É menos preciso (equipas de ligas diferentes) e por isso estes jogos não entram no boletim seguro.</div>
   <div class="pn"><b>3. Árbitro.</b> Quando se sabe quem apita, os cartões e as faltas ajustam-se ao que esse árbitro costuma mostrar. Hoje só há árbitro antes do jogo em Inglaterra e na Escócia; nas outras ligas a ficha diz «ainda não se sabe».</div>
   <div class="pn"><b>4. Dérbis.</b> Nos dérbis e clássicos há mais cartões e mais vermelhos (em Portugal, quase o dobro dos vermelhos). A Ada aprende quanto com os dérbis passados.</div>
   <div class="pn"><b>5. Vermelhos e penáltis.</b> São raros e quase não se deixam prever jogo a jogo: a percentagem fica perto da média da liga, ajustada ao dérbi e ao árbitro. É a resposta honesta.</div>
