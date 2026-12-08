@@ -30,6 +30,12 @@ def nz(s: str | None) -> str:
     return ' '.join(re.sub(r'[^a-z0-9 ]', ' ', s).split())
 
 
+def refkey(s: str | None) -> str:
+    """«Michael Oliver» (ESPN) e «M Oliver» (football-data) → «m oliver»."""
+    t = nz(s).split()
+    return f'{t[0][0]} {t[-1]}' if len(t) >= 2 else ' '.join(t)
+
+
 # dérbis e clássicos (nomes como a ESPN os escreve; comparação sem acentos)
 DERBIS = [
     # Portugal
@@ -145,7 +151,7 @@ class Ada:
         # árbitro: razão observada / média da liga, encolhida (todas as ligas onde apitou)
         arb = None
         if arbitro:
-            T = [g for g in self._todas(d0) if g.get('ref') and nz(g['ref']) == nz(arbitro)]
+            T = [g for g in self._todas(d0) if g.get('ref') and refkey(g['ref']) == refkey(arbitro)]
             if T:
                 # comparar com a média da liga de cada jogo
                 med = {}

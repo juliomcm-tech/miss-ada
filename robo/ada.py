@@ -135,10 +135,11 @@ def main(pasta: str = 'dados') -> dict:
             fim_mes = datetime(int(m[:4]) + (m[4:] == '12'), (int(m[4:]) % 12) + 1, 1, tzinfo=timezone.utc)
             if fim_mes + timedelta(days=3) < agora and not novos and all(e['feito'] or e['estado'] == 'post' for e in evs):
                 estado['meses_feitos'].setdefault(liga, []).append(m)
-        try:
-            proximos += [e for e in F.eventos(liga, F.janela(agora - timedelta(days=1), 3))]
-        except Exception as e:  # noqa: BLE001
-            log.append(f'{liga} próximos: {e}')
+        for dd in range(-1, 4):   # a ESPN não aceita intervalos de datas: um pedido por dia
+            try:
+                proximos += F.eventos(liga, f'{agora + timedelta(days=dd):%Y%m%d}')
+            except Exception as e:  # noqa: BLE001
+                log.append(f'{liga} {agora + timedelta(days=dd):%d/%m}: {e}')
     pedir = pedir[:ORCAMENTO]
     with cf.ThreadPoolExecutor(8) as ex:
         for r in ex.map(lambda x: _resumo_seguro(*x), pedir):

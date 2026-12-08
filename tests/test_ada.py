@@ -69,6 +69,7 @@ class Modelo(unittest.TestCase):
         b = ada.prever('por.1', 'Arouca', 'Rio Ave', d0, None)
         self.assertGreater(a['arbitro']['ama'], 1.2)
         self.assertGreater(a['pr']['ama>4.5'], b['pr']['ama>4.5'])
+        self.assertEqual(ada.prever('por.1', 'Arouca', 'Rio Ave', d0, 'Antonio Silva')['arbitro']['jogos'], a['arbitro']['jogos'])   # nome completo = abreviado
         c = ada.prever('por.1', 'Arouca', 'Rio Ave', d0, 'Desconhecido')
         self.assertEqual(c['arbitro']['jogos'], 0)
 
@@ -104,7 +105,9 @@ class Robo(unittest.TestCase):
         def eventos(liga, datas):
             if liga != 'por.1':
                 return []
-            if '-' in datas:   # próximos
+            if len(datas) == 8:   # próximos (um dia)
+                if datas != f'{ko:%Y%m%d}':
+                    return []
                 st = 'pre' if estado['fase'] == 1 else 'post'
                 return [{'id': jogo_id, 'liga': liga, 'data': ko.isoformat().replace('+00:00', 'Z'), 'casa': 'Benfica', 'fora': 'Sporting CP',
                          'lc': 'x', 'lf': 'y', 'estado': st, 'feito': st == 'post', 'det': '', 'res': ['2', '1'] if st == 'post' else [None, None]}]
