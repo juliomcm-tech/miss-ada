@@ -1,0 +1,255 @@
+"""Robô da Miss Ada: recolhe jogos e estatísticas, prevê os próximos jogos, congela as previsões antes do
+apito, confere depois e publica dados/ada.json para a app. Só leitura de fontes grátis; sem odds.
+
+Uso: python robo/ada.py [pasta_dados]   (por omissão ./dados)
+"""
+from __future__ import annotations
+
+import concurrent.futures as cf
+import json
+import os
+import sys
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fontes as F  # noqa: E402
+import modelo as M  # noqa: E402
+
+INICIO = datetime(2025, 7, 1, tzinfo=timezone.utc)   # história usada (época passada + a atual)
+HORAS = 60            # prevê os jogos das próximas 60 horas
+ORCAMENTO = 9000      # máximo de resumos da ESPN por corrida
+DEST_MIN = 0.80       # destaque = linha com 80% ou mais
+DEST_MERC = {'gol': (1.5, 3.5), 'can': (7.5, 12.5), 'ama': (2.5, 6.5), 'rem': (20.5, 28.5), 'bal': (6.5, 10.5), 'fal': (20.5, 28.5)}
+GRUPOS = ['gol', 'can', 'ama', 'rem', 'bal', 'fal', 'btts', 'ver', 'pen']
+
+
+def ler(p: Path, defeito):
+    try:
+        return json.loads(p.read_text(encoding='utf-8'))
+    except Exception:  # noqa: BLE001
+        return defeito
+
+
+def gravar(p: Path, obj, compacto=True):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(obj, ensure_ascii=False, separators=(',', ':') if compacto else None, indent=None if compacto else 1), encoding='utf-8')
+
+
+def grupo(k: str) -> str:
+    return k.split('>')[0] if '>' in k and not k.startswith('gol_') else ('gol' if k.startswith('gol_') else k)
+
+
+def destaques(pr: dict) -> list[dict]:
+    """Por mercado, a linha mais «apertada» que ainda tem 80%+ (mais de ou menos de)."""
+    out = []
+    for k, (lo, hi) in DEST_MERC.items():
+        cand = []
+        for L in M.LINES[k]:
+            p = pr.get(f'{k}>{L}')
+            if p is None or L < lo or L > hi:
+                continue
+            if p >= DEST_MIN:
+                cand.append({'k': f'{k}>{L}', 'lado': 'mais', 'm': k, 'L': L, 'p': p})
+            if 1 - p >= DEST_MIN:
+                cand.append({'k': f'{k}>{L}', 'lado': 'menos', 'm': k, 'L': L, 'p': round(1 - p, 4)})
+        if cand:
+            out.append(min(cand, key=lambda c: c['p']))
+    b = pr.get('btts')
+    if b is not None and (b >= DEST_MIN or 1 - b >= DEST_MIN):
+        out.append({'k': 'btts', 'lado': 'mais' if b >= DEST_MIN else 'menos', 'm': 'btts', 'L': 0, 'p': b if b >= DEST_MIN else round(1 - b, 4)})
+    ordem = ['gol', 'can', 'ama', 'bal', 'rem', 'btts', 'fal']   # os mercados mais usados primeiro
+    out.sort(key=lambda c: (ordem.index(c['m']), -c['p']))
+    return out[:4]
+
+
+def para_modelo(g: dict) -> dict:
+    return {**g, 'd': F.utc(g['data'])}
+
+
+def casar_arbitros(hist: dict, fd: list[dict]) -> tuple[int, dict]:
+    """Liga os nomes do football-data aos da ESPN (pelo dia e pelo resultado) e põe o árbitro nos jogos."""
+    por_dia = defaultdict(list)
+    for g in hist.values():
+        if g['liga'] in F.FD_DIV.values():
+            por_dia[(g['liga'], F.utc(g['data']).date())].append(g)
+    votos = defaultdict(Counter)
+
+    def sim(a, b):
+        A, B = set(M.nz(a).split()), set(M.nz(b).split())
+        return len(A & B) / max(1, len(A | B)) + (0.3 if M.nz(a)[:4] == M.nz(b)[:4] else 0)
+    for r in fd:
+        if r.get('prox') or not r.get('g') or r['g'][0] in (None, ''):
+            continue
+        for dd in (0, -1, 1):
+            for g in por_dia.get((r['liga'], (r['d'] + timedelta(days=dd)).date()), []):
+                try:
+                    if [int(r['g'][0]), int(r['g'][1])] != g['st']['gol']:
+                        continue
+                except ValueError:
+                    continue
+                if sim(r['h'], g['h']) + sim(r['a'], g['a']) > 0.25:
+                    votos[r['h']][g['h']] += 1
+                    votos[r['a']][g['a']] += 1
+    alias = {fdn: c.most_common(1)[0][0] for fdn, c in votos.items() if c}
+    n = 0
+    idx = defaultdict(list)
+    for g in hist.values():
+        idx[(g['liga'], g['h'], g['a'])].append(g)
+    for r in fd:
+        h, a = alias.get(r['h']), alias.get(r['a'])
+        if not h or not a or r.get('prox'):
+            continue
+        for g in idx.get((r['liga'], h, a), []):
+            if abs((F.utc(g['data']) - r['d']).days) <= 2 and not g.get('ref'):
+                g['ref'] = r['ref']
+                n += 1
+    return n, alias
+
+
+def main(pasta: str = 'dados') -> dict:
+    D = Path(pasta)
+    hist = ler(D / 'historico.json', {})          # id → jogo acabado
+    estado = ler(D / 'estado.json', {'meses_feitos': {}})
+    prev = ler(D / 'previsoes.json', {})          # id → previsão congelada (jogos ainda por conferir)
+    agg = ler(D / 'estatisticas.json', {})
+    agora = F.agora()
+    log = []
+
+    # 1) história: meses por liga (os meses já fechados não se repetem)
+    pedir = []
+    proximos = []
+    for liga in F.LIGAS:
+        feitos = set(estado['meses_feitos'].get(liga, []))
+        for m in F.meses(INICIO, agora):
+            if m in feitos:
+                continue
+            try:
+                evs = F.eventos(liga, m)
+            except Exception as e:  # noqa: BLE001
+                log.append(f'{liga} {m}: {e}')
+                continue
+            novos = [e for e in evs if e['feito'] and e['id'] not in hist]
+            pedir += [(liga, e['id']) for e in novos]
+            fim_mes = datetime(int(m[:4]) + (m[4:] == '12'), (int(m[4:]) % 12) + 1, 1, tzinfo=timezone.utc)
+            if fim_mes + timedelta(days=3) < agora and not novos and all(e['feito'] or e['estado'] == 'post' for e in evs):
+                estado['meses_feitos'].setdefault(liga, []).append(m)
+        try:
+            proximos += [e for e in F.eventos(liga, F.janela(agora - timedelta(days=1), 3))]
+        except Exception as e:  # noqa: BLE001
+            log.append(f'{liga} próximos: {e}')
+    pedir = pedir[:ORCAMENTO]
+    with cf.ThreadPoolExecutor(8) as ex:
+        for r in ex.map(lambda x: _resumo_seguro(*x), pedir):
+            if r:
+                hist[r['id']] = r
+    log.append(f'resumos novos: {len(pedir)}; história: {len(hist)} jogos')
+
+    # 2) árbitros (Inglaterra e Escócia)
+    fd = F.fd_arbitros(sorted({F.epoca_fd(agora - timedelta(days=365)), F.epoca_fd(agora)}))
+    n_ref, alias = casar_arbitros(hist, fd)
+    log.append(f'árbitros: {len(fd)} linhas football-data, {n_ref} jogos ganharam árbitro, {len(alias)} nomes casados')
+    fd_prox = {}
+    for r in fd:
+        if r.get('prox') and alias.get(r['h']) and alias.get(r['a']):
+            fd_prox[(r['liga'], alias[r['h']], alias[r['a']])] = r['ref']
+
+    # 3) previsões dos próximos jogos (congeladas no apito)
+    ada = M.Ada([para_modelo(g) for g in hist.values()])
+    jogos = []
+    vistos = set()
+    for e in sorted(proximos, key=lambda e: e['data']):
+        if e['id'] in vistos:
+            continue
+        vistos.add(e['id'])
+        ko = F.utc(e['data'])
+        if e['estado'] == 'pre' and ko > agora and ko < agora + timedelta(hours=HORAS):
+            arb = fd_prox.get((e['liga'], e['casa'], e['fora']))
+            p = ada.prever(e['liga'], e['casa'], e['fora'], ko, arb)
+            if not p:
+                continue
+            item = {**{k: e[k] for k in ('id', 'liga', 'data', 'casa', 'fora', 'lc', 'lf')}, **p, 'dest': destaques(p['pr']), 'feito_em': agora.isoformat(timespec='minutes')}
+            item.pop('forca', None)
+            prev[e['id']] = item
+            jogos.append(item)
+        elif e['id'] in prev and ko <= agora:
+            j = dict(prev[e['id']])
+            j['estado'], j['det'], j['res'] = e['estado'], e['det'], e['res']
+            jogos.append(j)
+
+    # 4) conferir as previsões dos jogos acabados
+    recentes = ler(D / 'recentes.json', [])
+    arquivo = defaultdict(list)
+    conferidos = 0
+    for gid in list(prev):
+        g = hist.get(gid)
+        pv = prev[gid]
+        if not g:
+            if F.utc(pv['data']) < agora - timedelta(days=5):
+                prev.pop(gid)               # adiado/cancelado: não conta
+            continue
+        res = {k: M.resultado(k, g) for k in pv['pr']}
+        for k, p in pv['pr'].items():
+            y = res.get(k)
+            if y is None:
+                continue
+            gk = grupo(k)
+            b = min(9, int(p * 10))
+            a = agg.setdefault('cal', {}).setdefault(gk, [[0, 0, 0.0] for _ in range(10)])
+            a[b][0] += 1; a[b][1] += int(y); a[b][2] = round(a[b][2] + p, 4)
+        dres = []
+        for d in pv.get('dest', []):
+            y = res.get(d['k'])
+            if y is None:
+                continue
+            ok = y if d['lado'] == 'mais' else not y
+            s = agg.setdefault('dest', {}).setdefault(d['m'], [0, 0, 0.0])
+            s[0] += 1; s[1] += int(ok); s[2] = round(s[2] + d['p'], 4)
+            dres.append({**d, 'ok': ok})
+        tot = {k: sum(v) for k, v in g['st'].items()}
+        reg = {'id': gid, 'liga': pv['liga'], 'data': pv['data'], 'casa': pv['casa'], 'fora': pv['fora'], 'lc': pv.get('lc'), 'lf': pv.get('lf'),
+               'tot': {**tot, 'ver': sum(g['ver']), 'pen': g.get('pen')}, 'esp': {k: round(sum(v), 1) for k, v in pv['esp'].items()}, 'dest': dres,
+               'derbi': bool(pv.get('derbi')), 'arbitro': (pv.get('arbitro') or {}).get('nome')}
+        recentes.insert(0, reg)
+        arquivo[pv['data'][:7]].append({**reg, 'pr': pv['pr'], 'res': {k: v for k, v in res.items() if v is not None}})
+        prev.pop(gid)
+        conferidos += 1
+    recentes = sorted(recentes, key=lambda r: r['data'], reverse=True)[:150]
+    for mes, regs in arquivo.items():
+        A = ler(D / 'arquivo' / f'{mes}.json', [])
+        ids = {r['id'] for r in A}
+        A += [r for r in regs if r['id'] not in ids]
+        gravar(D / 'arquivo' / f'{mes}.json', A)
+    log.append(f'conferidos agora: {conferidos}; por conferir: {len(prev)}')
+
+    # 5) publicar
+    pub = {
+        'atualizado': agora.isoformat(timespec='minutes'),
+        'ligas': {k: {'nome': v, 'bandeira': F.BANDEIRA.get(k.split('.')[0], '')} for k, v in F.LIGAS.items()},
+        'jogos': sorted(jogos, key=lambda j: j['data']),
+        'estatisticas': agg,
+        'recentes': recentes[:60],
+        'historia': {'jogos': len(hist), 'com_arbitro': sum(1 for g in hist.values() if g.get('ref')),
+                     'por_liga': dict(Counter(g['liga'] for g in hist.values()))},
+        'log': log,
+    }
+    gravar(D / 'historico.json', hist)
+    gravar(D / 'estado.json', estado, compacto=False)
+    gravar(D / 'previsoes.json', prev)
+    gravar(D / 'estatisticas.json', agg, compacto=False)
+    gravar(D / 'recentes.json', recentes)
+    gravar(D / 'ada.json', pub)
+    print('\n'.join(log))
+    return pub
+
+
+def _resumo_seguro(liga, eid):
+    try:
+        return F.resumo(liga, eid)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+if __name__ == '__main__':
+    main(sys.argv[1] if len(sys.argv) > 1 else 'dados')

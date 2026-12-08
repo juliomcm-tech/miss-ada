@@ -1,0 +1,163 @@
+"""Testes da Miss Ada sem rede: modelo, destaques, congelar e conferir, árbitros."""
+import random
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'robo'))
+import modelo as M  # noqa: E402
+import fontes as F  # noqa: E402
+import ada as A  # noqa: E402
+
+EQ = ['Benfica', 'Sporting CP', 'FC Porto', 'Sporting Braga', 'Vitoria de Guimaraes', 'Casa Pia', 'Estoril', 'Arouca', 'Rio Ave', 'Gil Vicente']
+
+
+def jogo_falso(i, d, h, a, rnd, liga='por.1'):
+    forte = {'Benfica': 1.4, 'Sporting CP': 1.4, 'FC Porto': 1.3}
+    gh = rnd.choice([0, 1, 1, 2, 2, 3, 4]) if forte.get(h) else rnd.choice([0, 0, 1, 1, 2])
+    ga = rnd.choice([0, 1, 1, 2]) if forte.get(a) else rnd.choice([0, 0, 1, 1, 2])
+    der = M.e_derbi(h, a)
+    st = {'gol': [gh, ga], 'can': [rnd.randint(2, 8), rnd.randint(1, 6)], 'ama': [rnd.randint(0, 4) + (2 if der else 0), rnd.randint(0, 4) + (2 if der else 0)],
+          'rem': [rnd.randint(8, 18), rnd.randint(5, 14)], 'bal': [rnd.randint(2, 7), rnd.randint(1, 5)], 'fal': [rnd.randint(9, 16), rnd.randint(9, 16)]}
+    return {'id': str(i), 'liga': liga, 'data': d.isoformat().replace('+00:00', 'Z'), 'h': h, 'a': a, 'st': st,
+            'ver': [int(rnd.random() < 0.12), int(rnd.random() < 0.12)], 'pen': int(rnd.random() < 0.3), 'ref': rnd.choice(['A Silva', 'B Costa', None])}
+
+
+def historia(n=400, fim=None):
+    rnd = random.Random(7)
+    fim = fim or datetime(2026, 12, 1, tzinfo=timezone.utc)
+    out = []
+    for i in range(n):
+        h, a = rnd.sample(EQ, 2)
+        out.append(jogo_falso(1000 + i, fim - timedelta(days=(n - i) * 1.5), h, a, rnd))
+    return out
+
+
+class Modelo(unittest.TestCase):
+    def test_probabilidades_coerentes(self):
+        H = historia()
+        ada = M.Ada([A.para_modelo(g) for g in H])
+        p = ada.prever('por.1', 'Benfica', 'Casa Pia', datetime(2026, 12, 2, tzinfo=timezone.utc), None)
+        self.assertIsNotNone(p)
+        pr = p['pr']
+        for k in M.KEYS:   # linhas mais altas → probabilidade mais baixa
+            ps = [pr[f'{k}>{L}'] for L in M.LINES[k]]
+            self.assertEqual(ps, sorted(ps, reverse=True), k)
+            self.assertTrue(all(0 <= x <= 1 for x in ps))
+        self.assertGreater(p['esp']['gol'][0], p['esp']['gol'][1])   # o Benfica marca mais do que o Casa Pia
+        self.assertIn('ver', pr); self.assertIn('pen', pr); self.assertIn('btts', pr)
+
+    def test_derbi_sobe_cartoes(self):
+        H = historia(600)
+        ada = M.Ada([A.para_modelo(g) for g in H])
+        d0 = datetime(2026, 12, 2, tzinfo=timezone.utc)
+        der = ada.prever('por.1', 'Benfica', 'Sporting CP', d0)
+        self.assertIsNotNone(der['derbi'])
+        self.assertGreater(der['derbi']['ama'], 1.1)
+        self.assertIsNone(ada.prever('por.1', 'Benfica', 'Arouca', d0)['derbi'])
+
+    def test_arbitro(self):
+        H = historia()
+        for g in H:
+            if g['ref'] == 'A Silva':
+                g['st']['ama'] = [5, 5]
+        ada = M.Ada([A.para_modelo(g) for g in H])
+        d0 = datetime(2026, 12, 2, tzinfo=timezone.utc)
+        a = ada.prever('por.1', 'Arouca', 'Rio Ave', d0, 'A Silva')
+        b = ada.prever('por.1', 'Arouca', 'Rio Ave', d0, None)
+        self.assertGreater(a['arbitro']['ama'], 1.2)
+        self.assertGreater(a['pr']['ama>4.5'], b['pr']['ama>4.5'])
+        c = ada.prever('por.1', 'Arouca', 'Rio Ave', d0, 'Desconhecido')
+        self.assertEqual(c['arbitro']['jogos'], 0)
+
+    def test_sem_historia(self):
+        self.assertIsNone(M.Ada([]).prever('por.1', 'Benfica', 'Arouca', datetime(2026, 12, 2, tzinfo=timezone.utc)))
+
+    def test_resultado(self):
+        g = {'st': {'gol': [2, 1], 'can': [5, 5], 'ama': [2, 1], 'rem': [10, 10], 'bal': [4, 3], 'fal': [10, 12]}, 'ver': [0, 1], 'pen': 0}
+        self.assertTrue(M.resultado('gol>2.5', g)); self.assertFalse(M.resultado('can>10.5', g)); self.assertTrue(M.resultado('btts', g))
+        self.assertTrue(M.resultado('ver', g)); self.assertFalse(M.resultado('pen', g)); self.assertIsNone(M.resultado('pen', {**g, 'pen': None}))
+
+
+class Destaques(unittest.TestCase):
+    def test_linha_apertada(self):
+        pr = {f'can>{L}': p for L, p in zip(M.LINES['can'], [0.95, 0.9, 0.83, 0.7, 0.5, 0.3, 0.15])}
+        d = A.destaques(pr)
+        mais = [x for x in d if x['m'] == 'can']
+        self.assertEqual(len(mais), 1)
+        self.assertEqual(mais[0]['L'], 8.5)                       # a linha mais alta que ainda tem ≥80% (7.5 e 12.5 fora? 12.5 menos de 85%)
+        pr2 = {f'gol>{L}': p for L, p in zip(M.LINES['gol'], [0.9, 0.6, 0.35, 0.15, 0.05])}
+        g = [x for x in A.destaques(pr2) if x['m'] == 'gol'][0]
+        self.assertEqual((g['lado'], g['L']), ('menos', 3.5))       # «menos de 3,5 golos» 85%
+
+
+class Robo(unittest.TestCase):
+    def test_congelar_e_conferir(self):
+        agora = datetime(2026, 12, 9, 12, tzinfo=timezone.utc)
+        H = historia(400, fim=agora - timedelta(days=1))
+        estado = {'fase': 1}
+        jogo_id = '777'
+        ko = agora + timedelta(hours=8)
+
+        def eventos(liga, datas):
+            if liga != 'por.1':
+                return []
+            if '-' in datas:   # próximos
+                st = 'pre' if estado['fase'] == 1 else 'post'
+                return [{'id': jogo_id, 'liga': liga, 'data': ko.isoformat().replace('+00:00', 'Z'), 'casa': 'Benfica', 'fora': 'Sporting CP',
+                         'lc': 'x', 'lf': 'y', 'estado': st, 'feito': st == 'post', 'det': '', 'res': ['2', '1'] if st == 'post' else [None, None]}]
+            ev = [{'id': g['id'], 'liga': liga, 'data': g['data'], 'feito': True, 'estado': 'post'} for g in H if g['data'][:7].replace('-', '') == datas]
+            if estado['fase'] == 2 and datas == f'{ko:%Y%m}':
+                ev.append({'id': jogo_id, 'liga': liga, 'data': ko.isoformat(), 'feito': True, 'estado': 'post'})
+            return ev
+        byid = {g['id']: g for g in H}
+
+        def resumo(liga, eid):
+            if eid == jogo_id:
+                return {'id': jogo_id, 'liga': liga, 'data': ko.isoformat().replace('+00:00', 'Z'), 'h': 'Benfica', 'a': 'Sporting CP',
+                        'st': {'gol': [2, 1], 'can': [6, 3], 'ama': [4, 3], 'rem': [14, 9], 'bal': [6, 3], 'fal': [15, 14]}, 'ver': [0, 1], 'pen': 1, 'ref': None}
+            return byid.get(eid)
+        orig = (F.eventos, F.resumo, F.fd_arbitros, F.agora)
+        F.eventos, F.resumo, F.fd_arbitros = eventos, resumo, lambda ep: []
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                F.agora = lambda: agora
+                p1 = A.main(tmp)
+                self.assertEqual(len(p1['jogos']), 1)
+                j = p1['jogos'][0]
+                self.assertTrue(j['derbi'])
+                self.assertIn('ama>4.5', j['pr'])
+                self.assertTrue(Path(tmp, 'previsoes.json').exists())
+                # depois do jogo
+                estado['fase'] = 2
+                F.agora = lambda: ko + timedelta(hours=3)
+                p2 = A.main(tmp)
+                self.assertEqual(p2['recentes'][0]['id'], jogo_id)
+                self.assertEqual(p2['recentes'][0]['tot']['ama'], 7)
+                self.assertIn('cal', p2['estatisticas'])
+                self.assertTrue(Path(tmp, 'arquivo', f'{ko:%Y-%m}.json').exists())
+                # a previsão congelada não muda depois do apito
+                self.assertEqual(A.ler(Path(tmp, 'previsoes.json'), {}), {})
+        finally:
+            F.eventos, F.resumo, F.fd_arbitros, F.agora = orig
+
+
+class Arbitros(unittest.TestCase):
+    def test_casar(self):
+        hist = {'1': {'id': '1', 'liga': 'eng.1', 'data': '2026-11-29T15:00Z', 'h': 'Manchester United', 'a': 'West Ham United',
+                      'st': {'gol': [2, 0]}, 'ref': None},
+                '2': {'id': '2', 'liga': 'eng.1', 'data': '2026-12-06T15:00Z', 'h': 'West Ham United', 'a': 'Manchester United',
+                      'st': {'gol': [1, 1]}, 'ref': None}}
+        d = lambda s: datetime.fromisoformat(s).replace(tzinfo=timezone.utc)
+        fd = [{'liga': 'eng.1', 'd': d('2026-11-29'), 'h': 'Man United', 'a': 'West Ham', 'ref': 'M Oliver', 'g': ('2', '0')},
+              {'liga': 'eng.1', 'd': d('2026-12-06'), 'h': 'West Ham', 'a': 'Man United', 'ref': 'A Taylor', 'g': ('1', '1')}]
+        n, alias = A.casar_arbitros(hist, fd)
+        self.assertEqual(n, 2)
+        self.assertEqual(alias['Man United'], 'Manchester United')
+        self.assertEqual(hist['1']['ref'], 'M Oliver')
+
+
+if __name__ == '__main__':
+    unittest.main()
