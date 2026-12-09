@@ -1,0 +1,47 @@
+name: Relógio da Miss Ada
+# O «schedule» do GitHub falha muitas vezes (nesta conta chegou a não correr nenhuma vez numa noite).
+# Este relógio é uma corrente: cada volta vê há quanto tempo o robô publicou (ada.json → atualizado);
+# se passou 1h50 ou mais, lança o robô. Depois espera ~30 min e marca a volta seguinte.
+# O schedule fica como rede de segurança para reacender a corrente se ela se partir.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '47 */3 * * *'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/relogio.yml']
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: miss-ada-relogio
+  cancel-in-progress: false
+jobs:
+  volta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: O robô está em atraso?
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          tenta() { for i in 1 2 3 4 5; do "$@" && return 0; echo "Falhou ($i): a repetir…"; sleep 15; done; return 1; }
+          agora=$(date -u +%s)
+          curl -fsS "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/dados/ada.json?t=$agora" -o ada.json || echo '{}' > ada.json
+          v=$(jq -r '.atualizado // "1970-01-01T00:00:00Z"' ada.json 2>/dev/null)
+          ult=$(date -u -d "${v:-1970-01-01T00:00:00Z}" +%s || echo 0)
+          echo "Última publicação: $v ($(( (agora - ult) / 60 )) min)"
+          ativas=$(tenta gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ada.yml/runs?per_page=5" -q '[.workflow_runs[] | select(.status != "completed")] | length') || ativas=0
+          if [ "$ativas" != "0" ]; then echo "O robô já está a correr."; exit 0; fi
+          if [ $((agora - ult)) -ge 6600 ]; then tenta gh workflow run ada.yml --repo "$GITHUB_REPOSITORY" --ref main; echo "Robô lançado."; else echo "Ainda está em dia."; fi
+      - name: Marcar a volta seguinte
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          tenta() { for i in 1 2 3 4 5; do "$@" && return 0; echo "Falhou ($i): a repetir…"; sleep 15; done; return 1; }
+          comeco=$(tenta gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" -q .run_started_at) || exit 1
+          passou=$(( $(date +%s) - $(date -d "$comeco" +%s) ))
+          alvo=1800
+          if [ "$passou" -lt "$alvo" ]; then echo "Espero $((alvo - passou)) s."; sleep $((alvo - passou)); fi
+          novas=$(tenta gh api "repos/$GITHUB_REPOSITORY/actions/workflows/relogio.yml/runs?per_page=20" -q "[.workflow_runs[] | select(.id > $GITHUB_RUN_ID)] | length") || novas=0
+          if [ "$novas" != "0" ]; then echo "Há uma volta mais recente: é essa que continua."; exit 0; fi
+          tenta gh workflow run relogio.yml --repo "$GITHUB_REPOSITORY" --ref main
+          echo "Volta seguinte marcada."
