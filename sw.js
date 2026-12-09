@@ -2,8 +2,8 @@
    - a app (index.html): rede primeiro; sem rede → a guardada
    - ícones, manifesto, imagens e tipo de letra: guardados
    - dados do robô (raw.githubusercontent.com): nunca guardados aqui (a app guarda a última cópia) */
-const VERSION = 'ada-v1.5.1';
-const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './boneco.webp', './cara.webp', './outfit.woff2'];
+const VERSION = 'ada-v1.5.2';
+const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './boneco.webp', './cara.webp', './outfit.woff2', './badge-96.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('ada-') && k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
@@ -20,7 +20,7 @@ self.addEventListener('fetch', e => {
 /* notificações (o robô envia: boletim seguro pronto, resultado, boas-vindas, teste) */
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch (x) { d = { title: 'Miss Ada', body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Miss Ada', { body: d.body || '', tag: d.tag || 'ada', icon: 'icon-192.png', badge: 'icon-192.png', data: { url: d.url || './' }, renotify: true }));
+  e.waitUntil(self.registration.showNotification(d.title || 'Miss Ada', { body: d.body || '', tag: d.tag || 'ada', icon: 'icon-192.png', badge: 'badge-96.png', data: { url: d.url || './' }, renotify: true }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
