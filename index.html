@@ -12,6 +12,7 @@
 <style>
 @font-face{font-family:"Outfit";src:url("outfit.woff2") format("woff2");font-weight:100 900;font-display:swap}
 :root{
+  --bet-c:#2a6fe0;
   --bg:#0a0f24; --ink:#eef2ff; --ink2:#c7cff0; --mut:#8e98c2; --mut2:#6a739c;
   --glass:rgba(22,30,66,.72); --glass2:rgba(30,40,86,.86); --gline:rgba(140,160,255,.22); --gshade:rgba(0,0,0,.35);
   --red:#ff3557; --red2:#ff7a90; --blue:#3d8bff; --blue2:#8ab8ff; --grad:linear-gradient(90deg,#ff3557,#a14dff 50%,#3d8bff);
@@ -174,7 +175,7 @@ select.sel option{background:#141b40}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VER = '1.3.0';
+const APP_VER = '1.3.1';
 const DATA_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/miss-ada/dados/ada.json?t=${Date.now()}`;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -270,29 +271,54 @@ function logo(name, url, cls) {
   return `<div class="logo ${cls || ''}" style="background:linear-gradient(160deg,hsl(${h},55%,42%),hsl(${(h + 30) % 360},60%,26%))">${img}<b>${esc(ab)}</b></div>`;
 }
 
-/* =================== Betano: abrir o jogo e copiar =================== */
-/* O robô do Mister Pro guarda o endereço de cada jogo na Betano (ligas dele). Se houver, abre-o; senão abre a Betano.
-   Em ambos os casos copia o nome do jogo, para colar na pesquisa da app da Betano. Nunca aposta sozinho. */
-const PRO_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/mister-pro/dados/pro.json?t=${Date.now()}`;
-let PRO = LS.get('pro', null);
-async function proLoad() { try { const r = await fetch(PRO_URL(), { cache: 'no-store' }); if (r.ok) { const j = await r.json(); PRO = (j.jogos || []).filter(x => x.bl).map(x => ({ c: x.casa, f: x.fora, t: x.t, bl: x.bl })); LS.set('pro', PRO); } } catch (e) {} }
-const tokS = s => simNorm(s).split(' ').filter(w => w.length >= 3);
-const igual = (a, b) => { const A = tokS(a), B = tokS(b); return A.some(w => B.some(x => x === w || (w.length >= 5 && x.length >= 5 && (x.startsWith(w) || w.startsWith(x))))); };
-function betanoLink(casa, fora, t) {
-  const j = (PRO || []).find(x => Math.abs(Date.parse(x.t) - Date.parse(t)) < 4 * 3600e3 && igual(x.c, casa) && igual(x.f, fora));
-  return j ? j.bl : null;
+/* ---------- 🎟️ Betano ↗ (igual em todos os Misters) ----------
+   Abre o jogo na Betano (endereço que o robô do Mister Pro guarda junto com as odds; só futebol das ligas dele)
+   ou, se não houver, a página da Betano; e copia o nome do jogo para colar na pesquisa da app.
+   Nunca aposta sozinho: quem confirma a aposta é sempre o Júlio. */
+const BET_PRO = 'https://raw.githubusercontent.com/juliomcm-tech/mister-pro/dados/pro.json';
+let BET_L = null;
+function betLoad(force) {
+  try { BET_L = JSON.parse(localStorage.getItem('betano_links_v1')); } catch (e) {}
+  if (!force && BET_L && Date.now() - BET_L.at < 2 * 3600e3) return;
+  if (typeof fetch !== 'function') return;
+  fetch(BET_PRO + '?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => {
+    if (!j) return;
+    BET_L = { at: Date.now(), j: (j.jogos || []).filter(x => x.bl).map(x => [x.casa, x.fora, x.t, x.bl]) };
+    try { localStorage.setItem('betano_links_v1', JSON.stringify(BET_L)); } catch (e) {}
+  }).catch(() => {});
 }
-async function copiar(txt) {
+const betTok = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/)
+  .filter(w => w.length >= 3 && !/^(fc|cf|sc|ac|cd|sad|club|clube|the|afc|ssc|calcio|futebol|football)$/.test(w));
+const betIgual = (a, b) => { const A = betTok(a), B = betTok(b); return A.some(w => B.some(x => x === w || (w.length >= 5 && x.length >= 5 && (x.startsWith(w) || w.startsWith(x))))); };
+function betUrl(casa, fora, t) {
+  const T = t ? new Date(t).getTime() : NaN;
+  const j = ((BET_L && BET_L.j) || []).find(x => (isNaN(T) || Math.abs(Date.parse(x[2]) - T) < 4 * 3600e3) && betIgual(x[0], casa) && betIgual(x[1], fora));
+  return j && /^https:\/\/www\.betano\.pt\//.test(j[3]) ? j[3] : null;
+}
+async function betCopy(txt) {
   try { await navigator.clipboard.writeText(txt); return true; } catch (e) {}
-  try { const a = document.createElement('textarea'); a.value = txt; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); return true; } catch (e) { return false; }
+  try { const a = document.createElement('textarea'); a.value = txt; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); return true; } catch (e) { return false; }
 }
-async function abrirBetano(casa, fora, t) {
-  const url = betanoLink(casa, fora, t);
-  await copiar(`${casa} ${fora}`);
-  toast(url ? `A abrir o jogo na Betano · «${casa} ${fora}» copiado` : `Copiei «${casa} ${fora}»: cola na pesquisa da Betano`);
+function betAviso(m) { try { if (typeof toast === 'function') return toast(m); } catch (e) {} try { if (typeof showToast === 'function') return showToast(m); } catch (e) {} }
+async function betAbrir(casa, fora, t) {
+  const url = betUrl(casa, fora, t), q = [casa, fora].filter(Boolean).join(' ');
+  await betCopy(q);
+  betAviso(url ? `A abrir o jogo na Betano · «${q}» copiado` : `Copiei «${q}»: cola na pesquisa da Betano`);
   window.open(url || 'https://www.betano.pt/', '_blank', 'noopener');
 }
-const btnBetano = s => `<button class="btn sm" onclick="event.stopPropagation();abrirBetano(${esc(JSON.stringify(s.casa))},${esc(JSON.stringify(s.fora))},'${esc(s.data)}')">Betano ↗</button>`;
+const betAttr = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* botão; t = hora do jogo (some depois do apito). «jogo» pode ser «Casa – Fora» num só texto */
+function betBtn(casa, fora, t, extra) {
+  if (t && new Date(t).getTime() < Date.now()) return '';
+  if (fora == null && /\s[–-]\s/.test(String(casa))) { const p = String(casa).split(/\s+[–-]\s+/); casa = p[0]; fora = p[1]; }
+  return `<button type="button" class="bet-btn" ${extra || ''} onclick="event.stopPropagation();betAbrir(${betAttr(JSON.stringify(casa || ''))},${betAttr(JSON.stringify(fora || ''))},${betAttr(JSON.stringify(t || ''))})">🎟️ <span><i>B</i>etano</span> ↗</button>`;
+}
+const BET_CSS = '.bet-btn{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;border-radius:999px;padding:6px 12px;min-height:34px;font:700 .82rem/1 inherit;font-family:inherit;cursor:pointer;background:#fff;color:var(--bet-c,#222);border:2px solid var(--bet-c,#222);box-shadow:0 2px 6px rgba(0,0,0,.18);white-space:nowrap}'
+  + '.bet-btn i{color:#ff7a00;font-style:italic;font-weight:900}.bet-btn:active{transform:scale(.97)}';
+(function () { try { if (!document.getElementById('betCss')) { const s = document.createElement('style'); s.id = 'betCss'; s.textContent = BET_CSS; document.head.appendChild(s); } } catch (e) {} betLoad(); })();
+
+const copiar = betCopy;
+const btnBetano = s => betBtn(s.casa, s.fora, s.data);
 async function copiarBoletim(dia) {
   const b = (D.boletins || []).find(x => x.dia === dia); if (!b) return;
   const txt = `Boletim seguro da Miss Ada · ${dayName(b.dia)}\n` + b.sel.map((s, i) => `${i + 1}. ${s.casa} – ${s.fora} (${hh(s.data)}): ${destTxt(s)} · ${pct(s.p)}`).join('\n') + `\nTudo certo: ${pct(b.p)} · simulação, +18`;
@@ -536,7 +562,7 @@ $('#btnRefresh').innerHTML = ic('refresh');
 document.querySelectorAll('[data-ic]').forEach(el => { el.outerHTML = ic(el.dataset.ic); });
 { const h = location.hash.slice(1); if (VIEWS.includes(h)) VIEW = h; }
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== VIEW) { VIEW = v; render(); } });
-render(); simLoad(() => render()); refresh(); proLoad();
+render(); simLoad(() => render()); refresh();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
