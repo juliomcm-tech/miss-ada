@@ -174,7 +174,7 @@ select.sel option{background:#141b40}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VER = '1.2.0';
+const APP_VER = '1.3.0';
 const DATA_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/miss-ada/dados/ada.json?t=${Date.now()}`;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -270,6 +270,35 @@ function logo(name, url, cls) {
   return `<div class="logo ${cls || ''}" style="background:linear-gradient(160deg,hsl(${h},55%,42%),hsl(${(h + 30) % 360},60%,26%))">${img}<b>${esc(ab)}</b></div>`;
 }
 
+/* =================== Betano: abrir o jogo e copiar =================== */
+/* O robô do Mister Pro guarda o endereço de cada jogo na Betano (ligas dele). Se houver, abre-o; senão abre a Betano.
+   Em ambos os casos copia o nome do jogo, para colar na pesquisa da app da Betano. Nunca aposta sozinho. */
+const PRO_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/mister-pro/dados/pro.json?t=${Date.now()}`;
+let PRO = LS.get('pro', null);
+async function proLoad() { try { const r = await fetch(PRO_URL(), { cache: 'no-store' }); if (r.ok) { const j = await r.json(); PRO = (j.jogos || []).filter(x => x.bl).map(x => ({ c: x.casa, f: x.fora, t: x.t, bl: x.bl })); LS.set('pro', PRO); } } catch (e) {} }
+const tokS = s => simNorm(s).split(' ').filter(w => w.length >= 3);
+const igual = (a, b) => { const A = tokS(a), B = tokS(b); return A.some(w => B.some(x => x === w || (w.length >= 5 && x.length >= 5 && (x.startsWith(w) || w.startsWith(x))))); };
+function betanoLink(casa, fora, t) {
+  const j = (PRO || []).find(x => Math.abs(Date.parse(x.t) - Date.parse(t)) < 4 * 3600e3 && igual(x.c, casa) && igual(x.f, fora));
+  return j ? j.bl : null;
+}
+async function copiar(txt) {
+  try { await navigator.clipboard.writeText(txt); return true; } catch (e) {}
+  try { const a = document.createElement('textarea'); a.value = txt; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); return true; } catch (e) { return false; }
+}
+async function abrirBetano(casa, fora, t) {
+  const url = betanoLink(casa, fora, t);
+  await copiar(`${casa} ${fora}`);
+  toast(url ? `A abrir o jogo na Betano · «${casa} ${fora}» copiado` : `Copiei «${casa} ${fora}»: cola na pesquisa da Betano`);
+  window.open(url || 'https://www.betano.pt/', '_blank', 'noopener');
+}
+const btnBetano = s => `<button class="btn sm" onclick="event.stopPropagation();abrirBetano(${esc(JSON.stringify(s.casa))},${esc(JSON.stringify(s.fora))},'${esc(s.data)}')">Betano ↗</button>`;
+async function copiarBoletim(dia) {
+  const b = (D.boletins || []).find(x => x.dia === dia); if (!b) return;
+  const txt = `Boletim seguro da Miss Ada · ${dayName(b.dia)}\n` + b.sel.map((s, i) => `${i + 1}. ${s.casa} – ${s.fora} (${hh(s.data)}): ${destTxt(s)} · ${pct(s.p)}`).join('\n') + `\nTudo certo: ${pct(b.p)} · simulação, +18`;
+  toast(await copiar(txt) ? 'Boletim copiado ✅' : 'Não consegui copiar');
+}
+
 /* =================== dados =================== */
 let D = LS.get('data', null), VIEW = 'inicio', DAY = null, LIGA = 'todas', NEWVER = null, CHECKED = 0;
 const VIEWS = ['inicio', 'jogos', 'resultados', 'mais'];
@@ -328,9 +357,11 @@ function bolPanel(b) {
   if (!b) return `<div class="pn">${pnH(ic('shield') + ' Boletim seguro da Ada')}<p class="small muted">Hoje não há seleções suficientemente seguras (82% ou mais cada uma, juntas acima de 70%). Melhor não forçar.</p></div>`;
   const comecou = b.sel.some(s => Date.parse(s.data) <= Date.now());
   return `<div class="pn hl">${pnH(ic('shield') + ' Boletim seguro da Ada', `${esc(dayName(b.dia))} · ${comecou ? 'congelado' : 'até ao 1.º apito'}`)}
-    ${b.sel.map(s => `<div class="why" style="cursor:pointer" onclick="openJogo('${s.id}')"><span>${MERC[s.m].e} ${esc(destTxt(s))}<br><span class="small muted">${esc(s.casa)} – ${esc(s.fora)} · ${hh(s.data)}</span></span><b>${pct(s.p)}</b></div>`).join('')}
+    ${b.sel.map(s => `<div class="why" style="cursor:pointer;align-items:center" onclick="openJogo('${s.id}')"><span>${MERC[s.m].e} ${esc(destTxt(s))}<br><span class="small muted">${esc(s.casa)} – ${esc(s.fora)} · ${hh(s.data)}</span></span><span class="row"><b>${pct(s.p)}</b>${comecou ? '' : btnBetano(s)}</span></div>`).join('')}
     <div class="why"><span><b>Tudo certo</b> (${b.sel.length} seleç${b.sel.length > 1 ? 'ões' : 'ão'})</span><b style="color:var(--red2)">${pct(b.p)}</b></div>
-    <p class="small muted">Uma seleção por jogo, cada uma com 82% ou mais, juntas acima de 70%. Prioridade: cantos, depois remates, golos e só no fim cartões. Em cada 10 boletins assim, uns 3 falham.</p></div>`;
+    <button class="btn full" style="margin-top:8px" onclick="copiarBoletim('${b.dia}')">📋 Copiar boletim</button>
+    <p class="small muted">Uma seleção por jogo, cada uma com 82% ou mais, juntas acima de 70%. Prioridade: cantos, depois remates, golos e só no fim cartões. Em cada 10 boletins assim, uns 3 falham.</p>
+    <p class="small muted">«Betano ↗» abre o jogo (ou a Betano) e copia o nome do jogo para colares na pesquisa da app. Quem confirma a aposta és sempre tu.</p></div>`;
 }
 function viewInicio() {
   const J = jogos().filter(j => !j.estado || j.estado === 'pre'), hoje = J.filter(j => dayKey(j.data) === dayKey(Date.now()));
@@ -396,7 +427,7 @@ function openJogo(id) {
   else fat.push(`<div class="why"><span>🧑‍⚖️ Árbitro</span><b class="muted">ainda não se sabe</b></div>`);
   if (j.europa) fat.push(`<div class="why"><span>🇪🇺 Competição europeia: equipas de ligas diferentes</span><b class="muted">menos preciso</b></div>`);
   const am = j.amostra || {};
-  openSheet(`${esc(j.casa)} – ${esc(j.fora)}`, `<div class="small muted">${esc(ligaNome(j.liga))} · ${dayName(dayKey(j.data))} às ${hh(j.data)}</div>
+  openSheet(`${esc(j.casa)} – ${esc(j.fora)}`, `<div class="row" style="justify-content:space-between"><span class="small muted">${esc(ligaNome(j.liga))} · ${dayName(dayKey(j.data))} às ${hh(j.data)}</span>${Date.parse(j.data) > Date.now() ? btnBetano(j) : ''}</div>
   <div class="vs"><div class="t">${logo(j.casa, j.lc, 'lg')}<b>${esc(j.casa)}</b></div><div class="x2">vs</div><div class="t">${logo(j.fora, j.lf, 'lg')}<b>${esc(j.fora)}</b></div></div>
   <div class="pn">${pnH('O que se espera', 'casa – fora')}<div class="esp">${c('gol', 'golos')}${c('can', 'cantos')}${c('ama', 'amarelos')}${c('rem', 'remates')}${c('bal', 'à baliza')}${c('fal', 'faltas')}</div>
     <div class="esp" style="margin-top:6px"><div class="c"><b>${pct(pr.btts)}</b><small>ambas marcam</small></div><div class="c"><b>${pct(pr.ver)}</b><small>há vermelho</small></div><div class="c"><b>${pct(pr.pen)}</b><small>há penálti</small></div></div></div>
@@ -505,7 +536,7 @@ $('#btnRefresh').innerHTML = ic('refresh');
 document.querySelectorAll('[data-ic]').forEach(el => { el.outerHTML = ic(el.dataset.ic); });
 { const h = location.hash.slice(1); if (VIEWS.includes(h)) VIEW = h; }
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== VIEW) { VIEW = v; render(); } });
-render(); simLoad(() => render()); refresh();
+render(); simLoad(() => render()); refresh(); proLoad();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
