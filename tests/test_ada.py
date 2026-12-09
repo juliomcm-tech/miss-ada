@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'robo'))
 import modelo as M  # noqa: E402
 import fontes as F  # noqa: E402
 import ada as A  # noqa: E402
+import notificar as N  # noqa: E402
 
 EQ = ['Benfica', 'Sporting CP', 'FC Porto', 'Sporting Braga', 'Vitoria de Guimaraes', 'Casa Pia', 'Estoril', 'Arouca', 'Rio Ave', 'Gil Vicente']
 
@@ -163,13 +164,49 @@ class Prioridade(unittest.TestCase):
         self.assertGreater(p['amostra']['casa'], 20)
 
 
+class Onzes(unittest.TestCase):
+    def test_habituais_e_faltas(self):
+        hist = {str(i): {'id': str(i), 'liga': 'por.1', 'data': f'2026-11-{10 + i:02d}T20:00Z', 'h': 'Benfica', 'a': f'X{i}'} for i in range(5)}
+        xi = ['GK', 'D1', 'D2', 'D3', 'D4', 'M1', 'M2', 'M3', 'A1', 'A2', 'Golo']
+        onzes = {str(i): [xi if i != 2 else xi[:-1] + ['Outro'], []] for i in range(5)}
+        hab, n = A.habituais(hist, 'Benfica', '2026-12-01', onzes, {})
+        self.assertEqual(n, 5)
+        self.assertIn('Golo', hab)                 # 4 de 5 jogos
+        self.assertNotIn('Outro', hab)
+
+
+class Notificacoes(unittest.TestCase):
+    def test_mensagens(self):
+        from datetime import datetime, timedelta, timezone
+        agora = datetime.now(timezone.utc).replace(hour=12)
+        hoje = agora.strftime('%Y-%m-%d')
+        futuro = (datetime.now(timezone.utc) + timedelta(hours=6)).isoformat().replace('+00:00', 'Z')
+        bols = {hoje: {'sel': [{'casa': 'Benfica', 'data': futuro}], 'p': 0.84},
+                'antigo': {'sel': [{'casa': 'A', 'ok': True}, {'casa': 'B', 'ok': False}], 'p': 0.7, 'res': False}}
+        bols[(agora - timedelta(days=1)).strftime('%Y-%m-%d')] = {'sel': [{'casa': 'A', 'ok': True}, {'casa': 'B', 'ok': False}], 'p': 0.7, 'res': False}
+        est = {}
+        m = N.mensagens(bols, est, agora)
+        chaves = [x[0] for x in m]
+        self.assertIn(f'bol|{hoje}', chaves)
+        self.assertTrue(any(k.startswith('res|') and 'antigo' not in k for k in chaves))
+        self.assertIn('Falhou por 1 seleção', [x for x in m if x[0].startswith('res|')][0][2])
+        est['notif'] = chaves
+        self.assertEqual(N.mensagens(bols, est, agora), [])          # não repete
+
+    def test_sem_segredo(self):
+        import os, tempfile
+        os.environ.pop('ADA_VAPID_PRIVATE', None)
+        with tempfile.TemporaryDirectory() as t:
+            self.assertEqual(N.correr(Path(t), {}, {}, None)['n'], 0)
+
+
 class Robo(unittest.TestCase):
     def test_congelar_e_conferir(self):
         agora = datetime(2026, 12, 9, 12, tzinfo=timezone.utc)
         H = historia(400, fim=agora - timedelta(days=1))
         estado = {'fase': 1}
         jogo_id = '777'
-        ko = agora + timedelta(hours=8)
+        ko = agora + timedelta(hours=2)
 
         def eventos(liga, datas):
             if liga != 'por.1':
@@ -191,8 +228,9 @@ class Robo(unittest.TestCase):
                 return {'id': jogo_id, 'liga': liga, 'data': ko.isoformat().replace('+00:00', 'Z'), 'h': 'Benfica', 'a': 'Sporting CP',
                         'st': {'gol': [2, 1], 'can': [6, 3], 'ama': [4, 3], 'rem': [14, 9], 'bal': [6, 3], 'fal': [15, 14]}, 'ver': [0, 1], 'pen': 1, 'ref': None}
             return byid.get(eid)
-        orig = (F.eventos, F.resumo, F.fd_arbitros, F.agora)
+        orig = (F.eventos, F.resumo, F.fd_arbitros, F.agora, F.onze)
         F.eventos, F.resumo, F.fd_arbitros = eventos, resumo, lambda ep: []
+        F.onze = lambda liga, eid: [['J%d' % i for i in range(11)], ['K%d' % i for i in range(11)]] if eid == jogo_id else [['J%d' % i for i in range(1, 12)], ['K%d' % i for i in range(11)]]
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 F.agora = lambda: agora
@@ -201,6 +239,8 @@ class Robo(unittest.TestCase):
                 j = p1['jogos'][0]
                 self.assertTrue(j['derbi'])
                 self.assertIn('ama>4.5', j['pr'])
+                self.assertTrue(j['onze']['ok'])                      # jogo daqui a 2 h: titulares já conhecidos
+                self.assertIn('faltam', j['onze']['casa'])
                 self.assertTrue(Path(tmp, 'previsoes.json').exists())
                 # depois do jogo
                 estado['fase'] = 2
@@ -217,7 +257,7 @@ class Robo(unittest.TestCase):
                 # a previsão congelada não muda depois do apito
                 self.assertEqual(A.ler(Path(tmp, 'previsoes.json'), {}), {})
         finally:
-            F.eventos, F.resumo, F.fd_arbitros, F.agora = orig
+            F.eventos, F.resumo, F.fd_arbitros, F.agora, F.onze = orig
 
 
 class Arbitros(unittest.TestCase):

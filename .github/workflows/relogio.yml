@@ -1,7 +1,7 @@
 name: Relógio da Miss Ada
 # O «schedule» do GitHub falha muitas vezes (nesta conta chegou a não correr nenhuma vez numa noite).
 # Este relógio é uma corrente: cada volta vê há quanto tempo o robô publicou (ada.json → atualizado);
-# se passou 1h50 ou mais, lança o robô. Depois espera ~30 min e marca a volta seguinte.
+# se passou 55 min ou mais, lança o robô (de hora a hora, para apanhar os onzes ~1 h antes dos jogos). Depois espera ~30 min e marca a volta seguinte.
 # O schedule fica como rede de segurança para reacender a corrente se ela se partir.
 on:
   workflow_dispatch:
@@ -32,7 +32,7 @@ jobs:
           echo "Última publicação: $v ($(( (agora - ult) / 60 )) min)"
           ativas=$(tenta gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ada.yml/runs?per_page=5" -q '[.workflow_runs[] | select(.status != "completed")] | length') || ativas=0
           if [ "$ativas" != "0" ]; then echo "O robô já está a correr."; exit 0; fi
-          if [ $((agora - ult)) -ge 6600 ]; then tenta gh workflow run ada.yml --repo "$GITHUB_REPOSITORY" --ref main; echo "Robô lançado."; else echo "Ainda está em dia."; fi
+          if [ $((agora - ult)) -ge 3300 ]; then tenta gh workflow run ada.yml --repo "$GITHUB_REPOSITORY" --ref main; echo "Robô lançado."; else echo "Ainda está em dia."; fi
       - name: Marcar a volta seguinte
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |

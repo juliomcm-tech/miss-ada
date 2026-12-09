@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fontes as F  # noqa: E402
 import modelo as M  # noqa: E402
+import notificar as N  # noqa: E402
 
 INICIO = datetime(2025, 7, 1, tzinfo=timezone.utc)   # história usada (época passada + a atual)
 HORAS = 60            # prevê os jogos das próximas 60 horas
@@ -150,6 +151,27 @@ def destaques(pr: dict, casa: str = '', fora: str = '') -> list[dict]:
     return out[:4]
 
 
+ONZE_HORAS = 3        # procura os titulares nos jogos que começam nas próximas 3 horas
+
+
+def habituais(hist: dict, equipa: str, antes: str, onzes: dict, liga_de: dict) -> tuple[set, int]:
+    """Jogadores titulares em pelo menos 4 dos últimos 5 jogos da equipa (onzes guardados ou pedidos à ESPN)."""
+    G = sorted([g for g in hist.values() if equipa in (g['h'], g['a']) and g['data'] < antes], key=lambda g: g['data'])[-5:]
+    cont, n = Counter(), 0
+    for g in G:
+        if g['id'] not in onzes:
+            try:
+                onzes[g['id']] = F.onze(g['liga'], g['id']) or []
+            except Exception:  # noqa: BLE001
+                onzes[g['id']] = []
+        xi = onzes[g['id']]
+        if not xi:
+            continue
+        n += 1
+        cont.update(xi[0] if g['h'] == equipa else xi[1])
+    return ({p for p, c in cont.items() if c >= 4} if n >= 4 else set()), n
+
+
 def para_modelo(g: dict) -> dict:
     return {**g, 'd': F.utc(g['data'])}
 
@@ -257,17 +279,46 @@ def main(pasta: str = 'dados') -> dict:
             p = ada.prever(e['liga'], e['casa'], e['fora'], ko, arb)
             if not p:
                 continue
+            velho = prev.get(e['id']) or {}
             pr0 = p['pr']
             p['pr'] = corrigir(pr0, corr)
             item = {**{k: e[k] for k in ('id', 'liga', 'data', 'casa', 'fora', 'lc', 'lf')}, **p, 'pr0': pr0, 'corrigido': p['pr'] != pr0,
                     'dest': destaques(p['pr'], e['casa'], e['fora']), 'feito_em': agora.isoformat(timespec='minutes')}
             item.pop('forca', None)
+            if velho.get('onze'):
+                item['onze'] = velho['onze']
             prev[e['id']] = item
             jogos.append(item)
         elif e['id'] in prev and ko <= agora:
             j = dict(prev[e['id']])
             j['estado'], j['det'], j['res'] = e['estado'], e['det'], e['res']
             jogos.append(j)
+
+    # 3b) onzes: nos jogos que começam em breve, quem dos titulares habituais ficou de fora (só informação, não mexe nas contas)
+    onzes = ler(D / 'onzes.json', {})
+    n_onze = 0
+    for gid, pv in prev.items():
+        ko = F.utc(pv['data'])
+        if not (agora < ko < agora + timedelta(hours=ONZE_HORAS)) or (pv.get('onze') or {}).get('ok'):
+            continue
+        try:
+            xi = F.onze(pv['liga'], gid)
+        except Exception:  # noqa: BLE001
+            xi = None
+        if not xi:
+            continue
+        info = {'ok': True, 'em': agora.isoformat(timespec='minutes')}
+        for lado, eq, hoje in (('casa', pv['casa'], xi[0]), ('fora', pv['fora'], xi[1])):
+            hab, n = habituais(hist, eq, pv['data'], onzes, {})
+            info[lado] = {'faltam': sorted(hab - set(hoje)), 'hab': len(hab), 'jogos': n}
+        pv['onze'] = info
+        n_onze += 1
+    for j in jogos:                      # a lista publicada leva o mesmo
+        if j['id'] in prev and prev[j['id']].get('onze'):
+            j['onze'] = prev[j['id']]['onze']
+    if len(onzes) > 6000:
+        onzes = dict(list(onzes.items())[-4000:])
+    log.append(f'onzes: {n_onze} jogo(s) com titulares conhecidos')
 
     # 4) conferir as previsões dos jogos acabados
     recentes = ler(D / 'recentes.json', [])
@@ -346,6 +397,13 @@ def main(pasta: str = 'dados') -> dict:
     bols = dict(sorted(bols.items())[-120:])
     agg['correcao'] = {g: {'n': sum(b[0] for b in (agg.get('cal_bruto') or {}).get(g, [])), 'max': round(max(abs(x) for x in d), 3)} for g, d in correcao(agg).items()}
 
+    # 5b) notificações (só com o segredo ADA_VAPID_PRIVATE)
+    try:
+        notif = N.correr(D, bols, estado, agora.astimezone(LISBOA))
+    except Exception as e:  # noqa: BLE001
+        notif = {'n': 0, 'info': f'notificações: erro {e}'[:120]}
+    log.append(notif.get('info', ''))
+
     # 6) publicar
     pub = {
         'atualizado': agora.isoformat(timespec='minutes'),
@@ -354,6 +412,9 @@ def main(pasta: str = 'dados') -> dict:
         'estatisticas': agg,
         'recentes': recentes[:60],
         'boletins': [bols[d] for d in sorted(bols, reverse=True)[:30]],
+        # estatísticas finais dos jogos dos últimos 10 dias, para a app conferir os boletins que tu jogaste
+        'finais': {g['id']: {'st': g['st'], 'ver': g['ver'], 'pen': g.get('pen')} for g in hist.values() if F.utc(g['data']) > agora - timedelta(days=10)},
+        'notif': {'n': notif.get('n', 0), 'h': notif.get('h', []), 'publica': N.VAPID_PUBLIC, 'caixa': N.CAIXA},
         'historia': {'jogos': len(hist), 'com_arbitro': sum(1 for g in hist.values() if g.get('ref')),
                      'por_liga': dict(Counter(g['liga'] for g in hist.values()))},
         'log': log,
@@ -364,6 +425,7 @@ def main(pasta: str = 'dados') -> dict:
     gravar(D / 'estatisticas.json', agg, compacto=False)
     gravar(D / 'recentes.json', recentes)
     gravar(D / 'boletins.json', bols)
+    gravar(D / 'onzes.json', onzes)
     gravar(D / 'ada.json', pub)
     print('\n'.join(log))
     return pub

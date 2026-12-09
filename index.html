@@ -152,6 +152,17 @@ svg.i{width:1.15em;height:1.15em;vertical-align:-.2em;flex:0 0 auto}
 body.busy .top:after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--grad);background-size:40% 100%;background-repeat:no-repeat;animation:load 1.1s linear infinite}
 @keyframes load{from{background-position:-40% 0}to{background-position:140% 0}}
 p{margin:.5em 0}
+#meuBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:29;border:1px solid var(--gline);border-radius:999px;padding:10px 18px;font:600 .9rem var(--f);color:#fff;background:rgba(26,34,80,.95);box-shadow:0 10px 26px rgba(0,0,0,.45);cursor:pointer;white-space:nowrap}
+#meuBar.ok{border-color:rgba(52,211,153,.7)} #meuBar.mau{border-color:rgba(255,90,110,.8)}
+.addb{width:34px;height:34px;flex:0 0 34px;border-radius:50%;border:2px solid var(--blue2);background:transparent;color:var(--blue2);font:800 1.1rem/1 var(--f);cursor:pointer}
+.addb.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.col{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:0 0 auto}
+input.odd{width:86px;background:rgba(255,255,255,.07);border:1px solid var(--gline);border-radius:10px;padding:6px 8px;color:var(--ink);font:500 .85rem var(--f);text-align:center}
+.p.tap{cursor:pointer;border-radius:8px;padding:2px 4px} .p.tap.sel{background:var(--blue);color:#fff !important}
+.aviso{margin:6px 0 4px;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.06);border:1px solid var(--gline);font-size:.9rem}
+.aviso.pos{border-color:rgba(52,211,153,.6)} .aviso.neg{border-color:rgba(255,90,110,.7);background:rgba(255,90,110,.1)}
+.x.sm{width:32px;height:32px;flex:0 0 32px}
+#sheetBox .row.w .btn{white-space:nowrap;padding:10px 8px;font-size:.88rem}
 select.sel{background:rgba(255,255,255,.07);border:1px solid var(--gline);border-radius:999px;padding:8px 12px;min-height:40px;color:var(--ink);max-width:100%}
 select.sel option{background:#141b40}
 </style>
@@ -169,6 +180,7 @@ select.sel option{background:#141b40}
 <main class="wrap" id="view"></main>
 <nav id="nav">
   <button data-v="inicio" onclick="go('inicio')"><span data-ic="home"></span>Início</button>
+  <button data-v="hoje" onclick="go('hoje')"><span data-ic="sun"></span>Hoje</button>
   <button data-v="jogos" onclick="go('jogos')"><span data-ic="ball"></span>Jogos</button>
   <button data-v="resultados" onclick="go('resultados')"><span data-ic="target"></span>Resultados</button>
   <button data-v="mais" onclick="go('mais')"><span data-ic="grid"></span>Mais</button>
@@ -177,7 +189,7 @@ select.sel option{background:#141b40}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VER = '1.4.0';
+const APP_VER = '1.5.0';
 const DATA_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/miss-ada/dados/ada.json?t=${Date.now()}`;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -221,6 +233,8 @@ const ICP = {
   whistle: '<circle cx="9" cy="14" r="5"/><path d="M13 11l8-4v4l-6 2M9 12v.01"/>',
   fire: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-6 1-9z"/>',
   star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   wand: '<path d="M4 20 15 9M14 4v3M18 6l-2 2M20 10h-3M9 5h3M11 3v3"/>'
 };
@@ -329,7 +343,7 @@ async function copiarBoletim(dia) {
 
 /* =================== dados =================== */
 let D = LS.get('data', null), VIEW = 'inicio', DAY = null, LIGA = 'todas', ORD = LS.get('ord', 'hora'), NEWVER = null, CHECKED = 0;
-const VIEWS = ['inicio', 'jogos', 'resultados', 'mais'];
+const VIEWS = ['inicio', 'hoje', 'jogos', 'resultados', 'mais'];
 async function refresh() {
   const b = $('#btnRefresh'); b.classList.add('spin'); document.body.classList.add('busy');
   let ok = false; const antes = D && D.atualizado;
@@ -344,6 +358,221 @@ async function refresh() {
 const jogos = () => (D && D.jogos || []).filter(j => !j.estado || j.estado === 'pre' || Date.parse(j.data) > Date.now() - 3 * 3600e3);
 const ligaNome = k => (D && D.ligas && D.ligas[k] ? `${D.ligas[k].bandeira} ${D.ligas[k].nome}` : k);
 
+/* =================== v1.5 · odd justa, o meu boletim, jogados, partilhar, «Hoje», notificações, onzes =================== */
+/* ---------- odd justa: 1 ÷ probabilidade. Se a Betano pagar mais, a aposta tem valor; se pagar menos, a casa cobra demais ---------- */
+const justa = p => p > 0 ? 1 / p : null;
+const fmtOdd = x => x == null ? '—' : Number(x).toFixed(2).replace('.', ',');
+let ODDS = LS.get('odds', {});
+const legKey = l => `${l.gid}|${l.k}|${l.lado}`;
+function oddVeredicto(p, odd) {
+  if (!odd || !p) return `<span class="small muted">justa ${fmtOdd(justa(p))}</span>`;
+  const v = odd * p - 1;
+  return v >= 0.03 ? `<span class="small pos">✅ paga bem (${fmtOdd(odd)} &gt; ${fmtOdd(justa(p))}, +${Math.round(v * 100)}%)</span>`
+    : v > -0.03 ? `<span class="small muted">≈ preço justo (${fmtOdd(odd)} · justa ${fmtOdd(justa(p))})</span>`
+    : `<span class="small neg">⚠️ paga pouco (${fmtOdd(odd)} &lt; ${fmtOdd(justa(p))})</span>`;
+}
+function setOdd(key, v) {
+  const x = parseFloat(String(v).replace(',', '.'));
+  if (x > 1.001 && x < 100) ODDS[key] = Math.round(x * 100) / 100; else delete ODDS[key];
+  LS.set('odds', ODDS);
+  if ($('#sheet').classList.contains('on') && openMeu.aberto) openMeu(); else render();
+}
+const oddInput = (key, ph) => `<input class="odd" inputmode="decimal" placeholder="${ph || 'odd Betano'}" value="${ODDS[key] ? fmtOdd(ODDS[key]) : ''}" onclick="event.stopPropagation()" onchange="setOdd('${esc(key)}', this.value)">`;
+
+/* ---------- seleções genéricas (destaques ou qualquer linha da ficha) ---------- */
+function legDe(j, k, lado) {
+  const pr = j.pr || {}, base = k.split('>')[0], L = k.includes('>') ? parseFloat(k.split('>')[1]) : 0;
+  const pm = pr[k]; if (pm == null) return null;
+  const m = k === 'btts' ? 'btts' : base;
+  return { gid: j.id, k, lado, m, L, p: Math.round((lado === 'mais' ? pm : 1 - pm) * 10000) / 10000, eq: base.endsWith('_c') ? j.casa : base.endsWith('_f') ? j.fora : undefined,
+    casa: j.casa, fora: j.fora, data: j.data, liga: j.liga };
+}
+const legTxt = l => destTxt(l);
+function resultadoJS(k, f) {
+  if (!f) return null; const st = f.st;
+  if (k === 'btts') return st.gol[0] > 0 && st.gol[1] > 0;
+  if (k === 'gol_casa>0.5') return st.gol[0] > 0; if (k === 'gol_fora>0.5') return st.gol[1] > 0;
+  if (k === 'ver') return (f.ver[0] + f.ver[1]) > 0; if (k === 'pen') return f.pen == null ? null : f.pen > 0;
+  const [b, L] = k.split('>'), x = parseFloat(L);
+  if (b.endsWith('_c') || b.endsWith('_f')) { const s = st[b.slice(0, -2)]; return s ? s[b.endsWith('_c') ? 0 : 1] > x : null; }
+  return st[b] ? st[b][0] + st[b][1] > x : null;
+}
+const legOk = l => { const y = resultadoJS(l.k, D && D.finais && D.finais[l.gid]); return y == null ? null : (l.lado === 'mais' ? y : !y); };
+
+/* ---------- o meu boletim (o que eu escolho) ---------- */
+let MEU = LS.get('meu', []), JOG = LS.get('jogados', []);
+const prodP = L => L.reduce((a, l) => a * l.p, 1);
+function avisoLegs(n, P) {
+  const falham = Math.round((1 - P) * 10);
+  const cor = P >= 0.7 ? 'pos' : P >= 0.55 ? '' : 'neg';
+  return `<div class="aviso ${cor}">${n === 1 ? 'Uma seleção sozinha' : `Com ${n} seleções`}, acerta <b>${pct(P)}</b> das vezes${falham ? ` — em cada 10 boletins assim, uns <b>${falham}</b> falham` : ''}.${n >= 4 ? ' Cada jogo a mais é mais uma hipótese de perder «por um jogo».' : ''}</div>`;
+}
+function addLeg(gid, k, lado) {
+  const j = (D.jogos || []).find(x => x.id === gid); if (!j) return;
+  const l = legDe(j, k, lado); if (!l) return;
+  const i = MEU.findIndex(x => x.gid === gid);
+  if (i >= 0 && MEU[i].k === k && MEU[i].lado === lado) { MEU.splice(i, 1); toast('Tirei do teu boletim'); }
+  else if (i >= 0) { MEU[i] = l; toast('Troquei a seleção deste jogo (só uma por jogo)'); }
+  else { MEU.push(l); const P = prodP(MEU); toast(`No teu boletim: ${MEU.length} · ${pct(P)} de acertar tudo`); }
+  LS.set('meu', MEU); if ($('#sheet').classList.contains('on') && openMeu.aberto) openMeu(); else if ($('#sheet').classList.contains('on')) openJogo(gid); else render(); meuBar();
+}
+const noMeu = (gid, k, lado) => MEU.some(x => x.gid === gid && x.k === k && x.lado === lado);
+const btnAdd = (gid, k, lado) => `<button type="button" class="addb ${noMeu(gid, k, lado) ? 'on' : ''}" onclick="event.stopPropagation();addLeg('${gid}','${k}','${lado}')" aria-label="Juntar ao meu boletim">${noMeu(gid, k, lado) ? '✓' : '+'}</button>`;
+function usarBoletim(dia) { const b = (D.boletins || []).find(x => x.dia === dia); if (!b) return; MEU = b.sel.map(s => ({ gid: s.id, k: s.k, lado: s.lado, m: s.m, L: s.L, p: s.p, eq: s.eq, casa: s.casa, fora: s.fora, data: s.data, liga: s.liga })); LS.set('meu', MEU); meuBar(); openMeu(); }
+function meuBar() {
+  let b = $('#meuBar'); MEU = MEU.filter(l => Date.parse(l.data) > Date.now() - 3 * 3600e3);
+  if (!MEU.length) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('button'); b.id = 'meuBar'; b.onclick = () => openMeu(); document.body.appendChild(b); }
+  const P = prodP(MEU); b.className = P >= 0.7 ? 'ok' : P >= 0.55 ? '' : 'mau';
+  b.innerHTML = `🧾 O meu boletim · <b>${MEU.length}</b> · <b>${pct(P)}</b>`;
+}
+function openMeu() {
+  openMeu.aberto = true;
+  if (!MEU.length) { openSheet('O meu boletim', `<div class="pn empty">${FACE('face', 1)}<b>Ainda vazio</b><br><span class="small muted">Toca no <b>+</b> ao lado de uma seleção (no boletim seguro, nos «Mais prováveis» ou em qualquer linha da ficha de um jogo).</span></div>`); return; }
+  const P = prodP(MEU), odds = MEU.map(l => ODDS[legKey(l)]), todas = odds.every(Boolean), oT = todas ? odds.reduce((a, b) => a * b, 1) : null;
+  const stake = LS.get('stake', '');
+  openSheet('O meu boletim', `${avisoLegs(MEU.length, P)}
+  <div class="pn">${MEU.map((l, i) => `<div class="why" style="align-items:center"><span>${MERC[l.m] ? MERC[l.m].e : '•'} ${esc(legTxt(l))}<br><span class="small muted">${esc(l.casa)} – ${esc(l.fora)} · ${dayName(dayKey(l.data))} ${hh(l.data)}</span><br>${oddVeredicto(l.p, ODDS[legKey(l)])}</span>
+      <span class="col"><b>${pct(l.p)}</b>${oddInput(legKey(l))}<span class="row">${betBtn(l.casa, l.fora, l.data)}<button class="x sm" onclick="MEU.splice(${i},1);LS.set('meu',MEU);meuBar();openMeu()" aria-label="Tirar">✕</button></span></span></div>`).join('')}
+    <div class="why"><span><b>Tudo certo</b></span><b style="color:var(--red2)">${pct(P)}</b></div>
+    <div class="why"><span>Odd justa do boletim</span><b>${fmtOdd(justa(P))}</b></div>
+    ${todas ? `<div class="why"><span>Odd da Betano (as tuas)</span><b>${fmtOdd(oT)}</b></div><div class="why"><span>Veredicto</span>${oddVeredicto(P, oT)}</div>` : '<p class="small muted">Mete a odd da Betano em cada seleção para veres se o boletim paga bem.</p>'}
+    <div class="row" style="margin-top:8px"><span class="small muted">Valor (€)</span><input class="odd" inputmode="decimal" placeholder="ex. 1" value="${esc(stake)}" onchange="LS.set('stake', this.value)"></div></div>
+  <button class="btn fill full" onclick="jogarMeu()">✅ Joguei este boletim</button>
+  <div class="row w" style="margin-top:8px"><button class="btn" style="flex:1" onclick="copiarMeu()">📋 Copiar</button><button class="btn" style="flex:1" onclick="partilharImg('meu')">📤 Imagem</button><button class="btn" style="flex:1" onclick="if(confirm('Limpar o teu boletim?')){MEU=[];LS.set('meu',MEU);meuBar();closeSheet()}">🗑️ Limpar</button></div>
+  <p class="small muted">Fica guardado só neste telemóvel. Em «Joguei» a Ada confere sozinha no fim dos jogos e conta nas «As tuas apostas».</p>`);
+}
+function jogarMeu() {
+  if (!MEU.length) return;
+  const stake = parseFloat(String(LS.get('stake', '')).replace(',', '.')) || null;
+  JOG.unshift({ id: Date.now().toString(36), t: Date.now(), stake, legs: MEU.map(l => ({ ...l, odd: ODDS[legKey(l)] || null })) });
+  JOG = JOG.slice(0, 300); LS.set('jogados', JOG); MEU = []; LS.set('meu', MEU); meuBar(); closeSheet(); toast('Registado ✅ · a Ada confere no fim dos jogos'); render();
+}
+async function copiarMeu() {
+  const P = prodP(MEU);
+  const txt = `O meu boletim (Miss Ada)\n` + MEU.map((l, i) => `${i + 1}. ${l.casa} – ${l.fora} (${hh(l.data)}): ${legTxt(l)} · ${pct(l.p)}${ODDS[legKey(l)] ? ' @ ' + fmtOdd(ODDS[legKey(l)]) : ''}`).join('\n') + `\nTudo certo: ${pct(P)} · odd justa ${fmtOdd(justa(P))}`;
+  toast(await betCopy(txt) ? 'Boletim copiado ✅' : 'Não consegui copiar');
+}
+function estadoJog(b) {
+  const r = b.legs.map(legOk), perd = r.filter(x => x === false).length, pend = r.filter(x => x == null).length;
+  const odd = b.legs.every(l => l.odd) ? b.legs.reduce((a, l) => a * l.odd, 1) : null;
+  return { st: perd ? 'perdeu' : pend ? 'aberto' : 'ganhou', perd, pend, r, odd, ret: !perd && !pend && b.stake && odd ? b.stake * odd : 0 };
+}
+function minhasApostas() {
+  if (!JOG.length) return `<div class="pn">${pnH('🧾 As tuas apostas')}<p class="small muted">Quando jogares um boletim, toca em «✅ Joguei este boletim» (no teu boletim). A Ada confere sozinha e conta aqui quantas ganhaste, perdeste e perdeste por um jogo.</p></div>`;
+  const S = JOG.map(b => ({ b, e: estadoJog(b) })), dec = S.filter(x => x.e.st !== 'aberto');
+  const g = dec.filter(x => x.e.st === 'ganhou').length, p1 = dec.filter(x => x.e.perd === 1).length;
+  const ap = dec.reduce((a, x) => a + (x.b.stake || 0), 0), ret = dec.reduce((a, x) => a + x.e.ret, 0);
+  const media = dec.length ? dec.reduce((a, x) => a + x.b.legs.length, 0) / dec.length : 0;
+  return `<div class="pn hl">${pnH('🧾 As tuas apostas', `${JOG.length} boletim${JOG.length === 1 ? '' : 'ns'}`)}
+    <div class="kpis" style="margin-top:4px"><div class="kpi"><b class="pos">${g}</b><small>ganhos</small></div><div class="kpi"><b class="neg">${dec.length - g}</b><small>perdidos</small></div><div class="kpi"><b>${p1}</b><small>por 1 jogo</small></div></div>
+    ${dec.length ? `<p class="small muted">Em média ${num(media, 1)} seleções por boletim.${ap ? ` Apostado ${num(ap, 2)} € · retorno ${num(ret, 2)} €.` : ''}${p1 >= 2 && media >= 3 ? ' Muitos perdidos por 1 jogo: experimenta boletins de 2 ou 3 seleções.' : ''}</p>` : ''}
+    ${S.slice(0, 8).map(({ b, e }) => `<div class="res"><div class="m"><div class="t">${e.st === 'ganhou' ? '<span class="pos">✓ ganhou</span>' : e.st === 'perdeu' ? `<span class="neg">✗ perdeu${e.perd === 1 ? ' por 1 jogo' : ''}</span>` : '⏳ em jogo'} · ${new Date(b.t).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' })} · ${pct(prodP(b.legs))}${e.odd ? ' · @ ' + fmtOdd(e.odd) : ''}</div>
+      <div class="chips">${b.legs.map((l, i) => `<span class="chip ${e.r[i] === true ? 'ok' : e.r[i] === false ? 'no' : ''}">${e.r[i] === true ? '✓' : e.r[i] === false ? '✗' : '⏳'} ${esc(legTxt(l))} · ${esc(l.casa)}</span>`).join('')}</div></div></div>`).join('')}</div>`;
+}
+
+/* ---------- partilhar como imagem ---------- */
+async function partilharImg(qual, dia) {
+  let legs, titulo, P;
+  if (qual === 'meu') { legs = MEU; titulo = 'O meu boletim'; }
+  else { const b = (D.boletins || []).find(x => x.dia === dia); if (!b) return; legs = b.sel.map(s => ({ ...s, gid: s.id })); titulo = 'Boletim seguro'; }
+  if (!legs.length) return; P = prodP(legs);
+  const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#2a0b24'); g.addColorStop(0.5, '#141b46'); g.addColorStop(1, '#0a2a5c'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  for (const [cx, cy, r, col] of [[0, 0, 700, 'rgba(255,53,87,.35)'], [W, 0, 700, 'rgba(61,139,255,.35)'], [W / 2, H, 800, 'rgba(140,80,255,.22)']]) { const rg = x.createRadialGradient(cx, cy, 0, cx, cy, r); rg.addColorStop(0, col); rg.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = rg; x.fillRect(0, 0, W, H); }
+  try { const im = new Image(); im.src = 'boneco.webp'; await im.decode(); x.save(); x.beginPath(); x.arc(W - 180, 170, 120, 0, Math.PI * 2); x.closePath(); x.clip(); x.drawImage(im, W - 300, 50, 240, 240); x.restore(); } catch (e) {}
+  const F = (w, s) => `${w} ${s}px Outfit, 'Segoe UI', sans-serif`;
+  x.fillStyle = '#fff'; x.font = F(300, 64); x.fillText('Miss', 70, 150); x.font = F(800, 64); const gr = x.createLinearGradient(220, 0, 420, 0); gr.addColorStop(0, '#ff3557'); gr.addColorStop(1, '#3d8bff'); x.fillStyle = gr; x.fillText('Ada', 220, 150);
+  x.fillStyle = '#c7cff0'; x.font = F(500, 34); x.fillText(titulo, 70, 215); x.fillStyle = '#8e98c2'; x.font = F(400, 30); x.fillText(new Date().toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' }), 70, 260);
+  let y = 420; const wrap = (t, mx) => { const w = t.split(' '), out = []; let l = ''; w.forEach(p => { if (x.measureText(l + p).width > mx) { out.push(l.trim()); l = ''; } l += p + ' '; }); out.push(l.trim()); return out; };
+  legs.slice(0, 7).forEach(l => {
+    x.fillStyle = 'rgba(255,255,255,.08)'; x.strokeStyle = 'rgba(160,170,255,.35)'; x.lineWidth = 2; x.beginPath(); x.roundRect(60, y - 70, W - 120, 120, 28); x.fill(); x.stroke();
+    x.fillStyle = '#fff'; x.font = F(700, 38); const t = wrap(legTxt(l), W - 380)[0]; x.fillText(t, 95, y - 12);
+    x.fillStyle = '#9fb0e0'; x.font = F(400, 28); x.fillText(`${l.casa} – ${l.fora} · ${hh(l.data)}`.slice(0, 52), 95, y + 28);
+    x.fillStyle = '#ff7a90'; x.font = F(800, 48); x.textAlign = 'right'; x.fillText(pct(l.p), W - 95, y + 6); x.textAlign = 'left';
+    y += 150;
+  });
+  x.fillStyle = '#fff'; x.font = F(600, 44); x.fillText('Tudo certo', 70, y + 30); x.textAlign = 'right'; x.font = F(900, 72); x.fillStyle = gr; x.fillText(pct(P), W - 70, y + 40); x.textAlign = 'left';
+  x.fillStyle = '#8e98c2'; x.font = F(400, 26); x.fillText('Percentagens, não certezas · sem odds · +18 · joga com responsabilidade', 70, H - 60);
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  const file = new File([blob], 'miss-ada-boletim.png', { type: 'image/png' });
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Miss Ada' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
+
+/* ---------- «Hoje»: o dia todo num ecrã (Ada + Boss + Mi) ---------- */
+const MI_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/mister-mi/data/mercado.json?t=${Date.now()}`;
+let MI = LS.get('mi', null);
+async function miLoad() { try { const r = await fetch(MI_URL(), { cache: 'no-store' }); if (r.ok) { const j = await r.json(); MI = { at: Date.now(), picks: (j.picks || []).map(p => ({ t: p.start, a: p.teams[0], b: p.teams[1], lb: p.label, p: p.p, s: p.sport, lg: p.league_name })) }; LS.set('mi', MI); if (VIEW === 'hoje') render(); } } catch (e) {} }
+function bossHoje() {
+  try {
+    const S = JSON.parse(localStorage.getItem('boss_slips') || '{}'), d = new Date(Date.now() - 6 * 3600e3);
+    const k = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+    return S[k] || null;
+  } catch (e) { return null; }
+}
+function viewHoje() {
+  const B = bossHoje(), hojeK = dayKey(Date.now());
+  const miP = ((MI && MI.picks) || []).filter(p => dayKey(p.t) === hojeK && Date.parse(p.t) > Date.now() - 2 * 3600e3).sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+  const SP = { football: '⚽', basketball: '🏀', hockey: '🏒', tennis: '🎾', mma: '🥊', american_football: '🏈', rugby: '🏉' };
+  return `<div class="pn hero" style="min-height:0">${FACE('face', 1)}<span class="tag">Hoje · ${new Date().toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'short' })}</span>
+      <div class="big"><b>O dia</b> todo</div><div class="sub">O boletim da Ada, o do Boss e as escolhas do Mi num só ecrã, com o botão Betano.</div></div>
+    ${MEU.length ? `<button class="btn fill full" onclick="openMeu()">🧾 O meu boletim · ${MEU.length} · ${pct(prodP(MEU))}</button>` : ''}
+    ${bolPanel(bolHoje())}
+    <div class="pn">${pnH('👔 Boletim do Mister Boss', B ? `montado ${ago(new Date(B.t).toISOString())}` : '')}
+      ${B && B.legs.length ? B.legs.map(l => `<div class="why" style="align-items:center"><span>${esc(l.lb)}<br><span class="small muted">${esc(l.gl)} · ${hh(l.d)}</span></span><span class="col"><b>${pct(l.pb || l.p)}</b>${betBtn(l.gl, null, l.d)}</span></div>`).join('') + `<div class="why"><span><b>Tudo certo</b></span><b>${pct(B.p)}</b></div>`
+        : '<p class="small muted">Ainda não vejo o boletim de hoje do Boss neste telemóvel.</p>'}
+      <a class="btn full" style="margin-top:8px" href="https://juliomcm-tech.github.io/mister-boss/" target="_blank" rel="noopener">Abrir o Mister Boss ↗</a>
+      <p class="small muted">O boletim do Boss é montado no próprio Boss: abre-o de vez em quando para ficar atualizado aqui.</p></div>
+    <div class="pn">${pnH('💹 Mister Mi · o que o mercado dá como quase certo', MI ? `lido ${ago(new Date(MI.at).toISOString())}` : '')}
+      ${miP.length ? miP.map(p => `<div class="why" style="align-items:center"><span>${SP[p.s] || '•'} ${esc(p.lb)}<br><span class="small muted">${esc(p.a)} – ${esc(p.b)} · ${hh(p.t)}${p.lg ? ' · ' + esc(p.lg) : ''}</span></span><span class="col"><b>${pct(p.p)}</b>${betBtn(p.a, p.b, p.t)}</span></div>`).join('') : '<p class="small muted">Hoje o Mi ainda não tem seleções (ou não consegui ler).</p>'}</div>
+    ${minhasApostas()}`;
+}
+
+/* ---------- notificações (Web Push; o robô envia) ---------- */
+const VAPID_PUB = 'BLTmmF4dqM3_83baiG6kgWZUJkYueeRe61DsoxFCVjgs40JtqJwulTQjEN0Q4IrhhGjWsJvpMvzGKMP39ov6lKg', CAIXA = 'miss-ada-jmcm-inscricoes-q8v2xk';
+const b64u = s => { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...b].map(c => c.charCodeAt(0))); };
+async function hashEp(ep) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ep)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 10); }
+async function minhaSub() { try { const R = await navigator.serviceWorker.ready; return await R.pushManager.getSubscription(); } catch (e) { return null; } }
+async function enviarCaixa(tipo, sub) { await fetch(`https://ntfy.sh/${CAIXA}`, { method: 'POST', body: JSON.stringify({ tipo, sub: sub.toJSON ? sub.toJSON() : sub, t: Date.now() }) }); }
+async function ligarNotif() {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return toast('Este navegador não deixa receber notificações');
+    if (await Notification.requestPermission() !== 'granted') return toast('Sem autorização para notificações');
+    const R = await navigator.serviceWorker.ready;
+    let s = await R.pushManager.getSubscription();
+    if (!s) s = await R.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(VAPID_PUB) });
+    await enviarCaixa('sub', s); LS.set('notif', 1); toast('Notificações ligadas ✅ · a boas-vindas chega com o próximo robô (até 1 h)');
+  } catch (e) { toast('Não consegui ligar: ' + (e.message || e)); }
+  openNotif();
+}
+async function desligarNotif() { const s = await minhaSub(); if (s) { try { await enviarCaixa('off', s); } catch (e) {} try { await s.unsubscribe(); } catch (e) {} } LS.set('notif', 0); toast('Notificações desligadas'); openNotif(); }
+async function testarNotif() { const s = await minhaSub(); if (!s) return toast('Primeiro liga as notificações'); try { await enviarCaixa('teste', s); toast('Pedido enviado · o teste chega com o próximo robô (até 1 h)'); } catch (e) { toast('Sem rede'); } }
+async function openNotif() {
+  const s = await minhaSub(), h = s ? await hashEp(s.endpoint) : null, N = (D && D.notif) || {};
+  const conhece = h && (N.h || []).includes(h), perm = typeof Notification !== 'undefined' ? Notification.permission : 'indisponível';
+  openSheet('Notificações', `<div class="pn">A Ada avisa-te quando o <b>boletim seguro</b> do dia estiver pronto (a partir das 11h) e quando for <b>conferido</b> (certo, ou falhou por quantas).</div>
+    <div class="pn"><div class="why"><span>Neste telemóvel</span><b>${s ? '🔔 ligadas' : '🔕 desligadas'}</b></div><div class="why"><span>Autorização</span><b>${esc(perm)}</b></div>
+      <div class="why"><span>O robô já conhece este telemóvel?</span><b>${!s ? '—' : conhece ? '✅ sim' : '⏳ ainda não'}</b></div>
+      <div class="why"><span>Telemóveis inscritos</span><b>${N.n || 0}</b></div></div>
+    ${s ? `<button class="btn fill full" onclick="testarNotif()">🔔 Pedir notificação de teste</button><button class="btn full" style="margin-top:8px" onclick="desligarNotif()">Desligar</button>` : `<button class="btn fill full" onclick="ligarNotif()">🔔 Ligar notificações</button>`}
+    <p class="small muted">O robô passa de hora a hora: a inscrição e o teste chegam no máximo 1 hora depois.${N.n == null ? ' As notificações só começam quando o segredo da Ada estiver guardado no GitHub.' : ''}</p>`, true);
+}
+
+/* ---------- onzes: titulares habituais que ficaram de fora (só informação) ---------- */
+function onzeChip(j) {
+  const o = j.onze; if (!o || !o.ok) return '';
+  const n = ((o.casa && o.casa.faltam) || []).length + ((o.fora && o.fora.faltam) || []).length;
+  return n ? `<span class="tg" style="--k:#ffb02e">📋 faltam ${n} titular${n > 1 ? 'es' : ''} habitua${n > 1 ? 'is' : 'l'}</span>` : '<span class="tg" style="--k:var(--pos)">📋 onzes sem surpresas</span>';
+}
+function onzePanel(j) {
+  const o = j.onze;
+  if (!o || !o.ok) return Date.parse(j.data) - Date.now() < 3 * 3600e3 ? `<div class="pn">${pnH('📋 Onzes iniciais')}<p class="small muted">Ainda não saíram (costumam sair 1 hora antes). O robô volta a ver de hora a hora.</p></div>` : '';
+  const lin = (nome, x) => !x || !x.hab ? `<div class="why"><span>${esc(nome)}</span><b class="muted">sem jogos suficientes</b></div>`
+    : `<div class="why"><span>${esc(nome)}${x.faltam.length ? `<br><span class="small" style="color:#ffb02e">fora: ${x.faltam.map(esc).join(', ')}</span>` : ''}</span><b>${x.faltam.length ? `⚠️ ${x.faltam.length} de ${x.hab}` : '✅ todos'}</b></div>`;
+  return `<div class="pn">${pnH('📋 Onzes iniciais', ago(o.em))}${lin(j.casa, o.casa)}${lin(j.fora, o.fora)}<p class="small muted">Titular habitual = jogou de início em 4 dos últimos 5 jogos. Só informação: a Ada ainda não muda as contas por isto (falta testar). Se faltarem 3 ou mais, revê as seleções deste jogo.</p></div>`;
+}
+
 /* =================== vistas =================== */
 function go(v) { VIEW = v; history.replaceState(null, '', '#' + v); render(); window.scrollTo(0, 0); }
 function renderTop() {
@@ -352,7 +581,8 @@ function renderTop() {
 }
 function render() {
   renderTop();
-  const V = { inicio: viewInicio, jogos: viewJogos, resultados: viewResultados, mais: viewMais }[VIEW] || viewInicio;
+  const V = { inicio: viewInicio, hoje: viewHoje, jogos: viewJogos, resultados: viewResultados, mais: viewMais }[VIEW] || viewInicio;
+  setTimeout(meuBar, 0);
   $('#view').innerHTML = D || VIEW === 'mais' ? V() : `<div class="pn empty" style="margin-top:40px">${FACE('face', 1)}<b>A abrir os dados do robô…</b><br><span class="small muted">Se demorar, toca em ↻ em cima.</span></div>`;
 }
 function updBanner() {
@@ -385,9 +615,9 @@ function bolPanel(b) {
   if (!b) return `<div class="pn">${pnH(ic('shield') + ' Boletim seguro da Ada')}<p class="small muted">Hoje não há seleções suficientemente seguras (82% ou mais cada uma, juntas acima de 70%). Melhor não forçar.</p></div>`;
   const comecou = b.sel.some(s => Date.parse(s.data) <= Date.now());
   return `<div class="pn hl">${pnH(ic('shield') + ' Boletim seguro da Ada', `${esc(dayName(b.dia))} · ${comecou ? 'congelado' : 'até ao 1.º apito'}`)}
-    ${b.sel.map(s => `<div class="why" style="cursor:pointer;align-items:center" onclick="openJogo('${s.id}')"><span>${MERC[s.m].e} ${esc(destTxt(s))}<br><span class="small muted">${esc(s.casa)} – ${esc(s.fora)} · ${hh(s.data)}</span></span><span class="row"><b>${pct(s.p)}</b>${comecou ? '' : btnBetano(s)}</span></div>`).join('')}
+    ${b.sel.map(s => `<div class="why" style="cursor:pointer;align-items:center" onclick="openJogo('${s.id}')"><span>${MERC[s.m].e} ${esc(destTxt(s))}<br><span class="small muted">${esc(s.casa)} – ${esc(s.fora)} · ${hh(s.data)}</span></span><span class="col"><b>${pct(s.p)}</b><span class="small muted">justa ${fmtOdd(justa(s.p))}</span>${comecou ? '' : `<span class="row">${btnBetano(s)}${btnAdd(s.id, s.k, s.lado)}</span>`}</span></div>`).join('')}
     <div class="why"><span><b>Tudo certo</b> (${b.sel.length} seleç${b.sel.length > 1 ? 'ões' : 'ão'})</span><b style="color:var(--red2)">${pct(b.p)}</b></div>
-    <button class="btn full" style="margin-top:8px" onclick="copiarBoletim('${b.dia}')">📋 Copiar boletim</button>
+    <div class="row w" style="margin-top:8px">${comecou ? '' : `<button class="btn fill" style="flex:1 1 100%" onclick="usarBoletim('${b.dia}')">🧾 Usar como o meu boletim</button>`}<button class="btn" style="flex:1" onclick="copiarBoletim('${b.dia}')">📋 Copiar</button><button class="btn" style="flex:1" onclick="partilharImg('ada','${b.dia}')">📤 Imagem</button></div>
     <p class="small muted">Uma seleção por jogo, cada uma com 82% ou mais, juntas acima de 70%. Prioridade: cantos, depois remates, golos e só no fim cartões. Em cada 10 boletins assim, uns 3 falham.</p>
     <p class="small muted">«Betano ↗» abre o jogo (ou a Betano) e copia o nome do jogo para colares na pesquisa da app. Quem confirma a aposta és sempre tu.</p></div>`;
 }
@@ -416,7 +646,7 @@ function gameCard(j) {
     <div class="tm"><div class="tr">${logo(j.casa, j.lc)}<span class="nm">${esc(j.casa)}</span>${live && j.res ? `<b>${esc(j.res[0])}</b>` : `<span class="ex">${E.gol ? num(E.gol[0], 1) : ''} golos</span>`}</div>
       <div class="tr">${logo(j.fora, j.lf)}<span class="nm">${esc(j.fora)}</span>${live && j.res ? `<b>${esc(j.res[1])}</b>` : `<span class="ex">${E.gol ? num(E.gol[1], 1) : ''} golos</span>`}</div></div>
     <div class="chips">${(j.dest || []).slice(0, 3).map(d => `<span class="chip ${d.lado === 'mais' ? 'r' : 'b'}">${MERC[d.m].e} ${esc(destTxt(d))} <b>${pct(d.p)}</b></span>`).join('') || `<span class="chip">⚽ ${s('gol')} · 🚩 ${s('can')} · 🟨 ${s('ama')}</span>`}</div>
-    <div class="chips">${j.derbi ? '<span class="tg r">🔥 dérbi</span>' : ''}${j.arbitro && j.arbitro.jogos ? `<span class="tg b">🧑‍⚖️ ${esc(j.arbitro.nome)}</span>` : ''}<span class="tg">🟥 vermelho ${pct(j.pr && j.pr.ver)}</span>${j.pr && j.pr.pen != null ? `<span class="tg">⚪ penálti ${pct(j.pr.pen)}</span>` : ''}</div></div>`;
+    <div class="chips">${onzeChip(j)}${j.derbi ? '<span class="tg r">🔥 dérbi</span>' : ''}${j.arbitro && j.arbitro.jogos ? `<span class="tg b">🧑‍⚖️ ${esc(j.arbitro.nome)}</span>` : ''}<span class="tg">🟥 vermelho ${pct(j.pr && j.pr.ver)}</span>${j.pr && j.pr.pen != null ? `<span class="tg">⚪ penálti ${pct(j.pr.pen)}</span>` : ''}</div></div>`;
 }
 /* ordem dos jogos: por hora, ou pela percentagem mais alta das 3 primeiras seleções de cada jogo (a mesma que aparece no cartão) */
 const topP = j => Math.max(0, ...(j.dest || []).slice(0, 3).map(d => d.p));
@@ -438,13 +668,13 @@ function linhas(j, k) {
   const pr = j.pr || {};
   return `<div class="lnh"><span>Linha</span><span></span><span>Mais</span><span>Menos</span></div>` + LINES[k].map(L => {
     const p = pr[`${k}>${L}`]; if (p == null) return '';
-    return `<div class="ln ${p >= 0.8 ? 'hot' : p <= 0.2 ? 'cold' : ''}"><span>${lin(L)}</span><span class="bar"><i style="width:${Math.round(p * 100)}%"></i></span><span class="p">${pct(p)}</span><span class="p m">${pct(1 - p)}</span></div>`;
+    return `<div class="ln ${p >= 0.8 ? 'hot' : p <= 0.2 ? 'cold' : ''}"><span>${lin(L)}</span><span class="bar"><i style="width:${Math.round(p * 100)}%"></i></span><span class="p tap ${noMeu(j.id, `${k}>${L}`, 'mais') ? 'sel' : ''}" onclick="addLeg('${j.id}','${k}>${L}','mais')">${pct(p)}</span><span class="p m tap ${noMeu(j.id, `${k}>${L}`, 'menos') ? 'sel' : ''}" onclick="addLeg('${j.id}','${k}>${L}','menos')">${pct(1 - p)}</span></div>`;
   }).join('');
 }
 function linhasEq(j, k) {
   const pr = j.pr || {}, row = (lado, nome) => `<div class="mk small" style="margin:10px 0 2px">${esc(nome)}</div><div class="lnh"><span>Linha</span><span></span><span>Mais</span><span>Menos</span></div>` + EQ_LINES[k].map(L => {
     const p = pr[`${k}_${lado}>${L}`]; if (p == null) return '';
-    return `<div class="ln ${p >= 0.8 ? 'hot' : p <= 0.2 ? 'cold' : ''}"><span>${lin(L)}</span><span class="bar"><i style="width:${Math.round(p * 100)}%"></i></span><span class="p">${pct(p)}</span><span class="p m">${pct(1 - p)}</span></div>`;
+    return `<div class="ln ${p >= 0.8 ? 'hot' : p <= 0.2 ? 'cold' : ''}"><span>${lin(L)}</span><span class="bar"><i style="width:${Math.round(p * 100)}%"></i></span><span class="p tap ${noMeu(j.id, `${k}_${lado}>${L}`, 'mais') ? 'sel' : ''}" onclick="addLeg('${j.id}','${k}_${lado}>${L}','mais')">${pct(p)}</span><span class="p m tap ${noMeu(j.id, `${k}_${lado}>${L}`, 'menos') ? 'sel' : ''}" onclick="addLeg('${j.id}','${k}_${lado}>${L}','menos')">${pct(1 - p)}</span></div>`;
   }).join('');
   return pr[`${k}_c>${EQ_LINES[k][2]}`] == null ? '' : row('c', j.casa) + row('f', j.fora);
 }
@@ -463,7 +693,8 @@ function openJogo(id) {
   <div class="vs"><div class="t">${logo(j.casa, j.lc, 'lg')}<b>${esc(j.casa)}</b></div><div class="x2">vs</div><div class="t">${logo(j.fora, j.lf, 'lg')}<b>${esc(j.fora)}</b></div></div>
   <div class="pn">${pnH('O que se espera', 'casa – fora')}<div class="esp">${c('gol', 'golos')}${c('can', 'cantos')}${c('ama', 'amarelos')}${c('rem', 'remates')}${c('bal', 'à baliza')}${c('fal', 'faltas')}</div>
     <div class="esp" style="margin-top:6px"><div class="c"><b>${pct(pr.btts)}</b><small>ambas marcam</small></div><div class="c"><b>${pct(pr.ver)}</b><small>há vermelho</small></div><div class="c"><b>${pct(pr.pen)}</b><small>há penálti</small></div></div></div>
-  ${(j.dest || []).length ? `<div class="pn">${pnH(ic('star') + ' Mais prováveis')}${j.dest.map(d => `<div class="why"><span>${MERC[d.m].e} ${esc(destTxt(d))}</span><b>${pct(d.p)}</b></div>`).join('')}</div>` : ''}
+  ${(j.dest || []).length ? `<div class="pn">${pnH(ic('star') + ' Mais prováveis', 'toca no + para o teu boletim')}${j.dest.map(d => `<div class="why" style="align-items:center"><span>${MERC[d.m].e} ${esc(destTxt(d))}<br>${oddVeredicto(d.p, ODDS[legKey({ gid: j.id, k: d.k, lado: d.lado })])}</span><span class="col"><b>${pct(d.p)}</b><span class="row">${Date.parse(j.data) > Date.now() ? oddInput(legKey({ gid: j.id, k: d.k, lado: d.lado })) + btnAdd(j.id, d.k, d.lado) : ''}</span></span></div>`).join('')}</div>` : ''}
+  ${onzePanel(j)}
   <div class="pn">${pnH('Ajustes')}${fat.join('')}<p class="small muted">Base: ${am.casa || 0} jogos do ${esc(j.casa)} e ${am.fora || 0} do ${esc(j.fora)} (${am.liga || 0} jogos da liga). Os jogos recentes contam mais.</p></div>
   ${['can', 'rem', 'bal', 'gol', 'ama', 'fal'].map(k => `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k].n}${k === 'ama' ? ' <span class="tg">não há na Betano</span>' : ''}<span class="muted small" style="margin-left:auto">esperados ${E[k] ? num(E[k][0] + E[k][1], 1) : '—'}</span></div>${linhas(j, k)}</div>${EQ_LINES[k] ? `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k + '_eq'].n.replace('uma equipa', 'cada equipa')}<span class="muted small" style="margin-left:auto">${E[k] ? `${num(E[k][0], 1)} – ${num(E[k][1], 1)}` : ''}</span></div>${linhasEq(j, k)}</div>` : ''}`).join('')}
   <div class="pn">${pnH('Golos de cada equipa')}<div class="why"><span>${esc(j.casa)} marca</span><b>${pct(pr['gol_casa>0.5'])}</b></div><div class="why"><span>${esc(j.fora)} marca</span><b>${pct(pr['gol_fora>0.5'])}</b></div></div>
@@ -475,7 +706,7 @@ function viewResultados() {
   const cal = Array.from({ length: 10 }, () => [0, 0, 0]);
   Object.values(C).forEach(B => B.forEach((b, i) => { cal[i][0] += b[0]; cal[i][1] += b[1]; cal[i][2] += b[2]; }));
   const R = D.recentes || [];
-  return `<div class="pn hl">${pnH(ic('target') + ' Os destaques acertaram?')}
+  return `${minhasApostas()}<div class="pn hl">${pnH(ic('target') + ' Os destaques acertaram?')}
     <div class="kpis" style="margin-top:4px"><div class="kpi"><b>${tot[0]}</b><small>destaques conferidos</small></div><div class="kpi"><b>${tot[0] ? pct(tot[2] / tot[0]) : '—'}</b><small>prometia</small></div><div class="kpi"><b class="${tot[0] ? (tot[1] / tot[0] >= tot[2] / tot[0] - 0.03 ? 'pos' : 'neg') : ''}">${tot[0] ? pct(tot[1] / tot[0]) : '—'}</b><small>saiu</small></div></div>
     ${tot[0] ? `<table class="tbl" style="margin-top:10px"><tr><th>Mercado</th><th>Destaques</th><th>Prometia</th><th>Saiu</th></tr>${Object.entries(E).sort((a, b) => b[1][0] - a[1][0]).map(([k, s]) => `<tr><td>${MERC[k] ? MERC[k].e + ' ' + MERC[k].n : esc(k)}</td><td>${s[0]}</td><td>${pct(s[2] / s[0])}</td><td class="${s[1] / s[0] >= s[2] / s[0] - 0.03 ? 'pos' : 'neg'}"><b>${pct(s[1] / s[0])}</b></td></tr>`).join('')}</table>` : '<p class="small muted">Os resultados começam a contar a partir do primeiro jogo conferido. Cada previsão fica congelada no apito.</p>'}
     <p class="small muted">Com 30 ou mais destaques numa linha já dá para confiar no número; com menos é sorte ou azar.</p></div>
@@ -502,6 +733,8 @@ function corrPanel() {
 }
 function viewMais() {
   return `<div class="tiles">
+    <div class="tile" onclick="openNotif()">${ic('bell')}<b>Notificações</b></div>
+    <div class="tile" onclick="openMeu()">${ic('star')}<b>O meu boletim</b></div>
     <div class="tile" onclick="openHow()">${ic('info')}<b>Como funciona</b></div>
     <div class="tile" onclick="openEstudo()">${ic('chart')}<b>O estudo às cegas</b></div>
     <div class="tile" onclick="openRobo()">${ic('whistle')}<b>Robô e ligas</b></div>
@@ -521,6 +754,8 @@ function openHow() {
   <div class="pn"><b>6. Boletim seguro.</b> Todos os dias junta, no máximo, uma seleção por jogo, cada uma com 82% ou mais, enquanto o boletim inteiro ficar acima de 70%. Fica congelado no primeiro apito e é conferido no fim.</div>
   <div class="pn"><b>7. Autocorreção.</b> Com previsões conferidas suficientes, se num escalão ela promete mais (ou menos) do que acontece, corrige-se sozinha, com travão.</div>
   <div class="pn"><b>8. Prestar contas.</b> Cada previsão fica congelada no apito e é conferida depois com as estatísticas oficiais. Em «Resultados» vês se o que ela disse aconteceu.</div>
+  <div class="pn"><b>O teu boletim.</b> Toca no <b>+</b> de uma seleção, ou na percentagem «mais» ou «menos» de qualquer linha da ficha, para a juntar ao teu boletim. A Ada mostra quanto acerta o boletim inteiro e a <b>odd justa</b> (1 ÷ probabilidade): se a Betano pagar mais do que isso, a aposta tem valor; se pagar menos, a casa está a cobrar demais. Em «Joguei» fica registado e conferido sozinho.</div>
+  <div class="pn"><b>Onzes.</b> Cerca de 1 hora antes do jogo a Ada vê os titulares e avisa se faltar algum titular habitual. É só informação.</div>
   <div class="pn small muted">«Mais provável» (80% ou mais) não é certeza: em cada 10, 1 ou 2 falham.</div>`);
 }
 function openEstudo() {
@@ -545,8 +780,8 @@ async function exportar() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'miss-ada', ver: APP_VER, t: Date.now(), dados: D, arquivo }, null, 1)], { type: 'application/json' }));
   a.download = `miss-ada-${dayKey(Date.now())}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-function openSheet(title, html, short) { const b = $('#sheetBox'); b.className = 'box' + (short ? ' short' : ''); b.innerHTML = `<div class="sh"><h3>${title}</h3><button class="x" onclick="closeSheet()" aria-label="Fechar">${ic('x')}</button></div>${html}`; $('#sheet').classList.add('on'); b.scrollTop = 0; }
-function closeSheet() { $('#sheet').classList.remove('on'); }
+function openSheet(title, html, short) { if (title !== 'O meu boletim') openMeu.aberto = false; const b = $('#sheetBox'); b.className = 'box' + (short ? ' short' : ''); b.innerHTML = `<div class="sh"><h3>${title}</h3><button class="x" onclick="closeSheet()" aria-label="Fechar">${ic('x')}</button></div>${html}`; $('#sheet').classList.add('on'); b.scrollTop = 0; }
+function closeSheet() { $('#sheet').classList.remove('on'); openMeu.aberto = false; }
 
 /* instalar como app */
 let DEFER_INSTALL = null;
@@ -568,7 +803,7 @@ $('#btnRefresh').innerHTML = ic('refresh');
 document.querySelectorAll('[data-ic]').forEach(el => { el.outerHTML = ic(el.dataset.ic); });
 { const h = location.hash.slice(1); if (VIEWS.includes(h)) VIEW = h; }
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== VIEW) { VIEW = v; render(); } });
-render(); simLoad(() => render()); refresh();
+render(); simLoad(() => render()); refresh(); miLoad();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>

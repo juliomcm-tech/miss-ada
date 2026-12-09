@@ -94,6 +94,17 @@ def resumo(liga: str, eid: str) -> dict | None:
             'pen': pen if ke else None, 'ref': ref}
 
 
+def onze(liga: str, eid: str) -> list[list[str]] | None:
+    """Titulares de cada equipa (casa, fora), se a ESPN já os tiver; senão None."""
+    s = get(f'{ESPN}/{liga}/summary?event={eid}')
+    R = {r.get('homeAway'): r for r in s.get('rosters') or []}
+    if 'home' not in R or 'away' not in R:
+        return None
+    xi = lambda r: [((p.get('athlete') or {}).get('displayName') or '') for p in r.get('roster') or [] if p.get('starter')]
+    h, a = xi(R['home']), xi(R['away'])
+    return [h, a] if len(h) >= 10 and len(a) >= 10 else None
+
+
 # ---------------- football-data: árbitros ----------------
 def _fd_rows(text: str) -> list[dict]:
     return list(csv.DictReader(io.StringIO(text.lstrip('﻿'))))
