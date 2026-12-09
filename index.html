@@ -152,6 +152,7 @@ svg.i{width:1.15em;height:1.15em;vertical-align:-.2em;flex:0 0 auto}
 body.busy .top:after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--grad);background-size:40% 100%;background-repeat:no-repeat;animation:load 1.1s linear infinite}
 @keyframes load{from{background-position:-40% 0}to{background-position:140% 0}}
 p{margin:.5em 0}
+.micon{width:34px;height:34px;flex:0 0 34px;border-radius:10px;object-fit:cover;box-shadow:0 2px 8px rgba(0,0,0,.4)}
 #meuBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:29;border:1px solid var(--gline);border-radius:999px;padding:10px 18px;font:600 .9rem var(--f);color:#fff;background:rgba(26,34,80,.95);box-shadow:0 10px 26px rgba(0,0,0,.45);cursor:pointer;white-space:nowrap}
 #meuBar.ok{border-color:rgba(52,211,153,.7)} #meuBar.mau{border-color:rgba(255,90,110,.8)}
 .addb{width:34px;height:34px;flex:0 0 34px;border-radius:50%;border:2px solid var(--blue2);background:transparent;color:var(--blue2);font:800 1.1rem/1 var(--f);cursor:pointer}
@@ -189,7 +190,7 @@ select.sel option{background:#141b40}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VER = '1.5.0';
+const APP_VER = '1.5.1';
 const DATA_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/miss-ada/dados/ada.json?t=${Date.now()}`;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -518,13 +519,13 @@ function viewHoje() {
   return `<div class="pn hero" style="min-height:0">${FACE('face', 1)}<span class="tag">Hoje · ${new Date().toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'short' })}</span>
       <div class="big"><b>O dia</b> todo</div><div class="sub">O boletim da Ada, o do Boss e as escolhas do Mi num só ecrã, com o botão Betano.</div></div>
     ${MEU.length ? `<button class="btn fill full" onclick="openMeu()">🧾 O meu boletim · ${MEU.length} · ${pct(prodP(MEU))}</button>` : ''}
-    ${bolPanel(bolHoje())}
-    <div class="pn">${pnH('👔 Boletim do Mister Boss', B ? `montado ${ago(new Date(B.t).toISOString())}` : '')}
+    ${bolPanel(bolHoje(), micon('ada'))}
+    <div class="pn">${pnH(micon('boss') + ' Boletim do Mister Boss', B ? `montado ${ago(new Date(B.t).toISOString())}` : '')}
       ${B && B.legs.length ? B.legs.map(l => `<div class="why" style="align-items:center"><span>${esc(l.lb)}<br><span class="small muted">${esc(l.gl)} · ${hh(l.d)}</span></span><span class="col"><b>${pct(l.pb || l.p)}</b>${betBtn(l.gl, null, l.d)}</span></div>`).join('') + `<div class="why"><span><b>Tudo certo</b></span><b>${pct(B.p)}</b></div>`
         : '<p class="small muted">Ainda não vejo o boletim de hoje do Boss neste telemóvel.</p>'}
       <a class="btn full" style="margin-top:8px" href="https://juliomcm-tech.github.io/mister-boss/" target="_blank" rel="noopener">Abrir o Mister Boss ↗</a>
       <p class="small muted">O boletim do Boss é montado no próprio Boss: abre-o de vez em quando para ficar atualizado aqui.</p></div>
-    <div class="pn">${pnH('💹 Mister Mi · o que o mercado dá como quase certo', MI ? `lido ${ago(new Date(MI.at).toISOString())}` : '')}
+    <div class="pn">${pnH(micon('mi') + ' Mister Mi · o que o mercado dá como quase certo', MI ? `lido ${ago(new Date(MI.at).toISOString())}` : '')}
       ${miP.length ? miP.map(p => `<div class="why" style="align-items:center"><span>${SP[p.s] || '•'} ${esc(p.lb)}<br><span class="small muted">${esc(p.a)} – ${esc(p.b)} · ${hh(p.t)}${p.lg ? ' · ' + esc(p.lg) : ''}</span></span><span class="col"><b>${pct(p.p)}</b>${betBtn(p.a, p.b, p.t)}</span></div>`).join('') : '<p class="small muted">Hoje o Mi ainda não tem seleções (ou não consegui ler).</p>'}</div>
     ${minhasApostas()}`;
 }
@@ -611,10 +612,13 @@ function bolHoje() {
   const hoje = dayKey(Date.now());
   return B.find(b => b.dia === hoje) || B.sort((a, b) => a.dia < b.dia ? -1 : 1).find(b => b.dia >= hoje) || null;
 }
-function bolPanel(b) {
-  if (!b) return `<div class="pn">${pnH(ic('shield') + ' Boletim seguro da Ada')}<p class="small muted">Hoje não há seleções suficientemente seguras (82% ou mais cada uma, juntas acima de 70%). Melhor não forçar.</p></div>`;
+const MICON = { ada: 'icon-192.png', boss: '../mister-boss/icon-192.png', mi: '../mister-mi/assets/icon-192.png' };
+const micon = k => `<img class="micon" src="${MICON[k]}" alt="" onerror="this.remove()">`;
+function bolPanel(b, ico) {
+  const IC = ico || ic('shield');
+  if (!b) return `<div class="pn">${pnH(IC + ' Boletim seguro da Ada')}<p class="small muted">Hoje não há seleções suficientemente seguras (82% ou mais cada uma, juntas acima de 70%). Melhor não forçar.</p></div>`;
   const comecou = b.sel.some(s => Date.parse(s.data) <= Date.now());
-  return `<div class="pn hl">${pnH(ic('shield') + ' Boletim seguro da Ada', `${esc(dayName(b.dia))} · ${comecou ? 'congelado' : 'até ao 1.º apito'}`)}
+  return `<div class="pn hl">${pnH(IC + ' Boletim seguro da Ada', `${esc(dayName(b.dia))} · ${comecou ? 'congelado' : 'até ao 1.º apito'}`)}
     ${b.sel.map(s => `<div class="why" style="cursor:pointer;align-items:center" onclick="openJogo('${s.id}')"><span>${MERC[s.m].e} ${esc(destTxt(s))}<br><span class="small muted">${esc(s.casa)} – ${esc(s.fora)} · ${hh(s.data)}</span></span><span class="col"><b>${pct(s.p)}</b><span class="small muted">justa ${fmtOdd(justa(s.p))}</span>${comecou ? '' : `<span class="row">${btnBetano(s)}${btnAdd(s.id, s.k, s.lado)}</span>`}</span></div>`).join('')}
     <div class="why"><span><b>Tudo certo</b> (${b.sel.length} seleç${b.sel.length > 1 ? 'ões' : 'ão'})</span><b style="color:var(--red2)">${pct(b.p)}</b></div>
     <div class="row w" style="margin-top:8px">${comecou ? '' : `<button class="btn fill" style="flex:1 1 100%" onclick="usarBoletim('${b.dia}')">🧾 Usar como o meu boletim</button>`}<button class="btn" style="flex:1" onclick="copiarBoletim('${b.dia}')">📋 Copiar</button><button class="btn" style="flex:1" onclick="partilharImg('ada','${b.dia}')">📤 Imagem</button></div>
