@@ -190,7 +190,7 @@ select.sel option{background:#141b40}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VER = '1.5.2';
+const APP_VER = '1.5.3';
 const DATA_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/miss-ada/dados/ada.json?t=${Date.now()}`;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -343,12 +343,22 @@ async function copiarBoletim(dia) {
 }
 
 /* =================== dados =================== */
-let D = LS.get('data', null), VIEW = 'inicio', DAY = null, LIGA = 'todas', ORD = LS.get('ord', 'hora'), NEWVER = null, CHECKED = 0;
+/* Os dados do robô ficam na «Cache Storage» do navegador e NÃO no localStorage: o localStorage (~5 MB) é partilhado por
+   todos os Misters (mesmo endereço juliomcm-tech.github.io) e, cheio, impede o Zé e os outros de guardar as previsões. */
+const DCACHE = 'missada-dados';
+async function guardarDados(j) { try { const c = await caches.open(DCACHE); await c.put('./ada-dados.json', new Response(JSON.stringify(j), { headers: { 'content-type': 'application/json' } })); } catch (e) {} }
+async function lerDados() { try { const c = await caches.open(DCACHE), r = await c.match('./ada-dados.json'); return r ? await r.json() : null; } catch (e) { return null; } }
+function libertar() {   // versões antigas guardavam tudo no localStorage: passa para a cache e liberta o espaço
+  try { const v = localStorage.getItem('ada_data'); if (v) { const j = JSON.parse(v); D = D || j; guardarDados(j); localStorage.removeItem('ada_data'); } } catch (e) {}
+  try { localStorage.removeItem('ada_pro'); } catch (e) {}
+}
+let D = null, VIEW = 'inicio', DAY = null, LIGA = 'todas', ORD = LS.get('ord', 'hora'), NEWVER = null, CHECKED = 0;
+libertar();
 const VIEWS = ['inicio', 'hoje', 'jogos', 'resultados', 'mais'];
 async function refresh() {
   const b = $('#btnRefresh'); b.classList.add('spin'); document.body.classList.add('busy');
   let ok = false; const antes = D && D.atualizado;
-  try { const r = await fetch(DATA_URL(), { cache: 'no-store' }); if (r.ok) { const j = await r.json(); if (j && j.atualizado) { D = j; LS.set('data', D); ok = true; CHECKED = Date.now(); } } } catch (e) {}
+  try { const r = await fetch(DATA_URL(), { cache: 'no-store' }); if (r.ok) { const j = await r.json(); if (j && j.atualizado) { D = j; guardarDados(D); ok = true; CHECKED = Date.now(); } } } catch (e) {}
   try { const r = await fetch('./index.html?v=' + Date.now(), { cache: 'no-store' }); if (r.ok) { const m = (await r.text()).match(/APP_VER = '([\d.]+)'/); NEWVER = m && m[1] !== APP_VER ? m[1] : null; } } catch (e) {}
   b.classList.remove('spin'); document.body.classList.remove('busy');
   if (!ok) toast(D ? 'Sem rede: mostro os últimos dados guardados' : 'Ainda não consegui ler os dados da Ada');
@@ -735,11 +745,28 @@ function corrPanel() {
     ${ks.length ? `<p class="small">A Ada está a corrigir-se em: ${ks.map(k => `<b>${MERC[k] ? MERC[k].n.toLowerCase() : k}</b> (até ${Math.round(C[k].max * 100)} pontos, ${C[k].n} previsões)`).join(', ')}.</p>` : '<p class="small muted">Ainda não mexeu em nada.</p>'}
     <p class="small muted">Quando um escalão (por exemplo, «disse 80–90% nos cantos») tem pelo menos 40 previsões conferidas e o que aconteceu se afasta do que disse, as previsões seguintes desse escalão são puxadas na direção certa, com travão. Os números «brutos» ficam guardados para estudo.</p></div>`;
 }
+async function openMemoria() {
+  const G = {}, K = [];
+  let tot = 0;
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i), v = localStorage.getItem(k) || '', n = (k.length + v.length) * 2;
+    tot += n; K.push([k, n]);
+    const nome = /^betano_/.test(k) ? 'Botão Betano (todos)' : /^ada_/.test(k) ? 'Miss Ada' : /^boss/.test(k) ? 'Mister Boss' : /^(ze_|dossie|zé|ze-)/i.test(k) ? 'Mister Zé' : /^pro_/.test(k) ? 'Mister Pro' : /^(mi_|mercado)/.test(k) ? 'Mister Mi' : /^to_/.test(k) ? 'Mister Tó' : /^gi_/.test(k) ? 'Mister Gi' : /^lu_/.test(k) ? 'Mister Lu' : /^ko_/.test(k) ? 'Mister Ko' : /^vi_/.test(k) ? 'Mister Vi' : /^sim_/.test(k) ? 'Símbolos (todos)' : 'Outros';
+    G[nome] = (G[nome] || 0) + n;
+  }
+  const mb = n => (n / 1048576).toFixed(2).replace('.', ',') + ' MB', LIM = 5 * 1048576;
+  K.sort((a, b) => b[1] - a[1]);
+  openSheet('Memória do telemóvel', `<div class="pn">Todos os Misters partilham a mesma memória rápida do navegador (cerca de 5 MB). Se encher, as apps deixam de conseguir guardar coisas novas, sem avisar.</div>
+    <div class="pn"><div class="why"><span><b>Ocupado</b></span><b class="${tot > 0.85 * LIM ? 'neg' : 'pos'}">${mb(tot)} de ~5 MB (${Math.round(tot / LIM * 100)}%)</b></div>
+      ${Object.entries(G).sort((a, b) => b[1] - a[1]).map(([n, v]) => `<div class="why"><span>${esc(n)}</span><b>${mb(v)}</b></div>`).join('')}</div>
+    <div class="pn small">${pnH('Maiores ficheiros')}${K.slice(0, 10).map(([k, n]) => `<div class="why"><span style="overflow-wrap:anywhere">${esc(k)}</span><b>${mb(n)}</b></div>`).join('')}</div>`);
+}
 function viewMais() {
   return `<div class="tiles">
     <div class="tile" onclick="openNotif()">${ic('bell')}<b>Notificações</b></div>
     <div class="tile" onclick="openMeu()">${ic('star')}<b>O meu boletim</b></div>
     <div class="tile" onclick="openHow()">${ic('info')}<b>Como funciona</b></div>
+    <div class="tile" onclick="openMemoria()">${ic('chart')}<b>Memória do telemóvel</b></div>
     <div class="tile" onclick="openEstudo()">${ic('chart')}<b>O estudo às cegas</b></div>
     <div class="tile" onclick="openRobo()">${ic('whistle')}<b>Robô e ligas</b></div>
     <div class="tile" onclick="doInstall()">${ic('phone')}<b>Instalar app</b></div>
@@ -807,7 +834,7 @@ $('#btnRefresh').innerHTML = ic('refresh');
 document.querySelectorAll('[data-ic]').forEach(el => { el.outerHTML = ic(el.dataset.ic); });
 { const h = location.hash.slice(1); if (VIEWS.includes(h)) VIEW = h; }
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== VIEW) { VIEW = v; render(); } });
-render(); simLoad(() => render()); refresh(); miLoad();
+render(); lerDados().then(j => { if (j && (!D || j.atualizado > D.atualizado)) { D = j; render(); } }); simLoad(() => render()); refresh(); miLoad();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
