@@ -190,7 +190,7 @@ select.sel option{background:#141b40}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VER = '1.5.3';
+const APP_VER = '1.5.4';
 const DATA_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/miss-ada/dados/ada.json?t=${Date.now()}`;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -754,10 +754,10 @@ async function openMemoria() {
     const nome = /^betano_/.test(k) ? 'Botão Betano (todos)' : /^ada_/.test(k) ? 'Miss Ada' : /^boss/.test(k) ? 'Mister Boss' : /^(ze_|dossie|zé|ze-)/i.test(k) ? 'Mister Zé' : /^pro_/.test(k) ? 'Mister Pro' : /^(mi_|mercado)/.test(k) ? 'Mister Mi' : /^to_/.test(k) ? 'Mister Tó' : /^gi_/.test(k) ? 'Mister Gi' : /^lu_/.test(k) ? 'Mister Lu' : /^ko_/.test(k) ? 'Mister Ko' : /^vi_/.test(k) ? 'Mister Vi' : /^sim_/.test(k) ? 'Símbolos (todos)' : 'Outros';
     G[nome] = (G[nome] || 0) + n;
   }
-  const mb = n => (n / 1048576).toFixed(2).replace('.', ',') + ' MB', LIM = 5 * 1048576;
+  const mb = n => (n / 1048576).toFixed(2).replace('.', ',') + ' MB', LIM = 10 * 1048576;
   K.sort((a, b) => b[1] - a[1]);
-  openSheet('Memória do telemóvel', `<div class="pn">Todos os Misters partilham a mesma memória rápida do navegador (cerca de 5 MB). Se encher, as apps deixam de conseguir guardar coisas novas, sem avisar.</div>
-    <div class="pn"><div class="why"><span><b>Ocupado</b></span><b class="${tot > 0.85 * LIM ? 'neg' : 'pos'}">${mb(tot)} de ~5 MB (${Math.round(tot / LIM * 100)}%)</b></div>
+  openSheet('Memória do telemóvel', `<div class="pn">Todos os Misters partilham a mesma memória rápida do navegador (cerca de 10 MB, contada como o Chrome conta). Se encher, as apps deixam de conseguir guardar coisas novas, sem avisar.</div>
+    <div class="pn"><div class="why"><span><b>Ocupado</b></span><b class="${tot > 0.85 * LIM ? 'neg' : 'pos'}">${mb(tot)} de ~10 MB (${Math.round(tot / LIM * 100)}%)</b></div>
       ${Object.entries(G).sort((a, b) => b[1] - a[1]).map(([n, v]) => `<div class="why"><span>${esc(n)}</span><b>${mb(v)}</b></div>`).join('')}</div>
     <div class="pn small">${pnH('Maiores ficheiros')}${K.slice(0, 10).map(([k, n]) => `<div class="why"><span style="overflow-wrap:anywhere">${esc(k)}</span><b>${mb(n)}</b></div>`).join('')}</div>`);
 }
