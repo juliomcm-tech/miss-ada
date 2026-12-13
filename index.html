@@ -246,7 +246,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
 </script>
 <script>
 'use strict';
-const APP_VER = '1.5.6';
+const APP_VER = '1.5.7';
 const DATA_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/miss-ada/dados/ada.json?t=${Date.now()}`;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -344,10 +344,10 @@ function logo(name, url, cls) {
   return `<div class="logo ${cls || ''}" style="background:linear-gradient(160deg,hsl(${h},55%,42%),hsl(${(h + 30) % 360},60%,26%))">${img}<b>${esc(ab)}</b></div>`;
 }
 
-/* ---------- onde se pode apostar (visto a 13/12/2026 na Betano, Betclic e Solverde) ----------
-   Cantos: as três (a Betano às vezes tira o «menos» por equipa). Remates e remates à baliza: só a Betano.
+/* ---------- onde se pode apostar (visto a 13/12/2026 na Betano, Betclic e Solverde; a Solverde tem o mesmo que a Betclic e paga menos) ----------
+   Cantos: Betano e Betclic (a Betano às vezes tira o «menos» por equipa; a Betclic paga mais). Remates e remates à baliza: só a Betano.
    Golos: todas. Cartões e faltas: nenhuma → a Ada calcula e guarda (estudo), mas não entram nos destaques nem no boletim. */
-const ONDE = { can: 'Betano · Betclic · Solverde', rem: 'Betano', bal: 'Betano', gol: 'todas as casas', btts: 'todas as casas', ama: 'não há nas casas PT', fal: 'não há nas casas PT' };
+const ONDE = { can: 'Betano · Betclic', rem: 'Betano', bal: 'Betano', gol: 'todas as casas', btts: 'todas as casas', ama: 'não há nas casas PT', fal: 'não há nas casas PT' };
 const ondeTxt = m => ONDE[String(m).split('_')[0]] || '';
 const ondeTag = k => ONDE[k] ? ` <span class="tg"${/não há/.test(ONDE[k]) ? ' style="opacity:.7"' : ''}>${ONDE[k]}</span>` : '';
 /* ---------- 🎟️ Betano ↗ (igual em todos os Misters) ----------
@@ -393,11 +393,28 @@ function betBtn(casa, fora, t, extra) {
   return `<button type="button" class="bet-btn" ${extra || ''} onclick="event.stopPropagation();betAbrir(${betAttr(JSON.stringify(casa || ''))},${betAttr(JSON.stringify(fora || ''))},${betAttr(JSON.stringify(t || ''))})">🎟️ <span><i>B</i>etano</span> ↗</button>`;
 }
 const BET_CSS = '.bet-btn{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;border-radius:999px;padding:6px 12px;min-height:34px;font:700 .82rem/1 inherit;font-family:inherit;cursor:pointer;background:#fff;color:var(--bet-c,#222);border:2px solid var(--bet-c,#222);box-shadow:0 2px 6px rgba(0,0,0,.18);white-space:nowrap}'
-  + '.bet-btn i{color:#ff7a00;font-style:italic;font-weight:900}.bet-btn:active{transform:scale(.97)}';
+  + '.bet-btn i{color:#ff7a00;font-style:italic;font-weight:900}.bet-btn:active{transform:scale(.97)}'
+  + '.bc-btn{--bet-c:#d6001c}.bc-btn .bc{color:#d6001c;font-weight:900}';
 (function () { try { if (!document.getElementById('betCss')) { const s = document.createElement('style'); s.id = 'betCss'; s.textContent = BET_CSS; document.head.appendChild(s); } } catch (e) {} betLoad(); })();
 
 const copiar = betCopy;
 const btnBetano = s => betBtn(s.casa, s.fora, s.data);
+/* ---------- 🎟️ Betclic ↗ (só na Ada) ----------
+   Nos cantos, a Betclic pagou mais do que a Betano em 3 de 3 jogos vistos a 13/12/2026 (margem ~18% contra ~25%) e tem
+   sempre o «menos» de cada equipa. Não tem remates. A Betclic não aceita pesquisa pelo endereço: o botão copia o nome
+   do jogo e abre a Betclic, para colares na pesquisa. Nunca aposta sozinho. */
+async function bcAbrir(casa, fora) {
+  const q = [casa, fora].filter(Boolean).join(' ');
+  await betCopy(q);
+  betAviso(`Copiei «${q}»: cola na pesquisa da Betclic`);
+  window.open('https://www.betclic.pt/', '_blank', 'noopener');
+}
+function bcBtn(casa, fora, t) {
+  if (t && new Date(t).getTime() < Date.now()) return '';
+  return `<button type="button" class="bet-btn bc-btn" onclick="event.stopPropagation();bcAbrir(${betAttr(JSON.stringify(casa || ''))},${betAttr(JSON.stringify(fora || ''))})">🎟️ <span class="bc">Betclic</span> ↗</button>`;
+}
+const btnBetclic = s => bcBtn(s.casa, s.fora, s.data);
+const btnCasas = s => /^can/.test(String(s.m || '')) ? btnBetclic(s) + btnBetano(s) : btnBetano(s);   // cantos: a Betclic primeiro (paga mais)
 async function copiarBoletim(dia) {
   const b = (D.boletins || []).find(x => x.dia === dia); if (!b) return;
   const txt = `Boletim seguro da Miss Ada · ${dayName(b.dia)}\n` + b.sel.map((s, i) => `${i + 1}. ${s.casa} – ${s.fora} (${hh(s.data)}): ${destTxt(s)} · ${pct(s.p)}`).join('\n') + `\nTudo certo: ${pct(b.p)} · simulação, +18`;
@@ -691,11 +708,11 @@ function bolPanel(b, ico) {
   if (!b) return `<div class="pn">${pnH(IC + ' Boletim seguro da Ada')}<p class="small muted">Hoje não há seleções suficientemente seguras (82% ou mais cada uma, juntas acima de 70%). Melhor não forçar.</p></div>`;
   const comecou = b.sel.some(s => Date.parse(s.data) <= Date.now());
   return `<div class="pn hl">${pnH(IC + ' Boletim seguro da Ada', `${esc(dayName(b.dia))} · ${comecou ? 'congelado' : 'até ao 1.º apito'}`)}
-    ${b.sel.map(s => `<div class="why" style="cursor:pointer;align-items:center" onclick="openJogo('${s.id}')"><span>${MERC[s.m].e} ${esc(destTxt(s))}<br><span class="small muted">${esc(s.casa)} – ${esc(s.fora)} · ${hh(s.data)} · ${ondeTxt(s.m)}</span></span><span class="col"><b>${pct(s.p)}</b><span class="small muted">justa ${fmtOdd(justa(s.p))}</span>${comecou ? '' : `<span class="row">${btnBetano(s)}${btnAdd(s.id, s.k, s.lado)}</span>`}</span></div>`).join('')}
+    ${b.sel.map(s => `<div class="why" style="cursor:pointer;align-items:center;flex-wrap:wrap" onclick="openJogo('${s.id}')"><span style="flex:1 1 0;min-width:0">${MERC[s.m].e} ${esc(destTxt(s))}<br><span class="small muted">${esc(s.casa)} – ${esc(s.fora)} · ${hh(s.data)} · ${ondeTxt(s.m)}</span></span><span class="col"><b>${pct(s.p)}</b><span class="small muted">justa ${fmtOdd(justa(s.p))}</span></span>${comecou ? '' : `<span class="row" style="flex:1 0 100%;justify-content:flex-end;gap:6px;margin-top:6px">${btnCasas(s)}${btnAdd(s.id, s.k, s.lado)}</span>`}</div>`).join('')}
     <div class="why"><span><b>Tudo certo</b> (${b.sel.length} seleç${b.sel.length > 1 ? 'ões' : 'ão'})</span><b style="color:var(--red2)">${pct(b.p)}</b></div>
     <div class="row w" style="margin-top:8px">${comecou ? '' : `<button class="btn fill" style="flex:1 1 100%" onclick="usarBoletim('${b.dia}')">🧾 Usar como o meu boletim</button>`}<button class="btn" style="flex:1" onclick="copiarBoletim('${b.dia}')">📋 Copiar</button><button class="btn" style="flex:1" onclick="partilharImg('ada','${b.dia}')">📤 Imagem</button></div>
-    <p class="small muted">Uma seleção por jogo, cada uma com 82% ou mais, juntas acima de 70%. Prioridade: cantos, depois remates, golos e só no fim cartões. Em cada 10 boletins assim, uns 3 falham.</p>
-    <p class="small muted">«Betano ↗» abre o jogo (ou a Betano) e copia o nome do jogo para colares na pesquisa da app. Quem confirma a aposta és sempre tu.</p></div>`;
+    <p class="small muted">Uma seleção por jogo, cada uma com 82% ou mais, juntas acima de 70%. Prioridade: cantos, depois remates e golos (cartões não entram: não há nas casas portuguesas). Em cada 10 boletins assim, uns 3 falham.</p>
+    <p class="small muted">«Betano ↗» abre o jogo (ou a Betano) e «Betclic ↗» abre a Betclic; os dois copiam o nome do jogo para colares na pesquisa da app. Nos cantos, a Betclic costuma pagar mais. Quem confirma a aposta és sempre tu.</p></div>`;
 }
 function viewInicio() {
   const J = jogos().filter(j => !j.estado || j.estado === 'pre'), hoje = J.filter(j => dayKey(j.data) === dayKey(Date.now()));
@@ -765,7 +782,7 @@ function openJogo(id) {
   else fat.push(`<div class="why"><span>🧑‍⚖️ Árbitro</span><b class="muted">ainda não se sabe</b></div>`);
   if (j.europa) fat.push(`<div class="why"><span>🇪🇺 Competição europeia: equipas de ligas diferentes</span><b class="muted">menos preciso</b></div>`);
   const am = j.amostra || {};
-  openSheet(`${esc(j.casa)} – ${esc(j.fora)}`, `<div class="row" style="justify-content:space-between"><span class="small muted">${esc(ligaNome(j.liga))} · ${dayName(dayKey(j.data))} às ${hh(j.data)}</span>${Date.parse(j.data) > Date.now() ? btnBetano(j) : ''}</div>
+  openSheet(`${esc(j.casa)} – ${esc(j.fora)}`, `<div class="row" style="justify-content:space-between"><span class="small muted">${esc(ligaNome(j.liga))} · ${dayName(dayKey(j.data))} às ${hh(j.data)}</span>${Date.parse(j.data) > Date.now() ? `<span class="row" style="gap:6px">${btnBetano(j)}${btnBetclic(j)}</span>` : ''}</div>
   <div class="vs"><div class="t">${logo(j.casa, j.lc, 'lg')}<b>${esc(j.casa)}</b></div><div class="x2">vs</div><div class="t">${logo(j.fora, j.lf, 'lg')}<b>${esc(j.fora)}</b></div></div>
   <div class="pn">${pnH('O que se espera', 'casa – fora')}<div class="esp">${c('gol', 'golos')}${c('can', 'cantos')}${c('ama', 'amarelos')}${c('rem', 'remates')}${c('bal', 'à baliza')}${c('fal', 'faltas')}</div>
     <div class="esp" style="margin-top:6px"><div class="c"><b>${pct(pr.btts)}</b><small>ambas marcam</small></div><div class="c"><b>${pct(pr.ver)}</b><small>há vermelho</small></div><div class="c"><b>${pct(pr.pen)}</b><small>há penálti</small></div></div></div>
@@ -839,7 +856,7 @@ function viewMais() {
 function openHow() {
   openSheet('Como funciona', `<div class="pn"><b>1. A força de cada equipa.</b> Para golos, cantos, amarelos, remates, remates à baliza e faltas, a Ada vê quanto cada equipa faz e sofre em relação à média da liga. Os jogos recentes contam mais; com poucos jogos, puxa para a média.</div>
   <div class="pn"><b>2. O jogo.</b> Junta o ataque de uma com a defesa da outra e calcula quantos se esperam. Daí sai a percentagem de cada linha (mais ou menos de 8,5 cantos, por exemplo).</div>
-  <div class="pn"><b>Só o que se pode apostar.</b> Vimos a Betano, a Betclic e a Solverde: há cantos nas três (a Betclic é a que paga melhor e tem sempre o «menos» de cada equipa; a Betano às vezes tira-o), remates e remates à baliza só na Betano, golos em todas. Cartões e faltas não há em nenhuma. Por isso os destaques e o boletim seguro usam só cantos, remates e golos; os cartões continuam calculados e guardados na ficha de cada jogo, para estudo.</div>
+  <div class="pn"><b>Só o que se pode apostar.</b> Vimos a Betano, a Betclic e a Solverde: há cantos nas três, mas a Betclic pagou mais em todos os jogos que comparámos (a margem ronda 18%, a da Betano 25%) e tem sempre o «menos» de cada equipa — por isso nos cantos aparece o botão <b>Betclic ↗</b> primeiro. Remates e remates à baliza só há na Betano; golos em todas. Cartões e faltas não há em nenhuma. Por isso os destaques e o boletim seguro usam só cantos, remates e golos; os cartões continuam calculados e guardados na ficha de cada jogo, para estudo.</div>
   <div class="pn"><b>Competições europeias.</b> Liga dos Campeões, Liga Europa e Conferência entram com a força de cada equipa medida em todos os jogos dela. É menos preciso (equipas de ligas diferentes) e por isso estes jogos não entram no boletim seguro.</div>
   <div class="pn"><b>3. Árbitro.</b> Quando se sabe quem apita, os cartões e as faltas ajustam-se ao que esse árbitro costuma mostrar. Hoje só há árbitro antes do jogo em Inglaterra e na Escócia; nas outras ligas a ficha diz «ainda não se sabe».</div>
   <div class="pn"><b>4. Dérbis.</b> Nos dérbis e clássicos há mais cartões e mais vermelhos (em Portugal, quase o dobro dos vermelhos). A Ada aprende quanto com os dérbis passados.</div>
