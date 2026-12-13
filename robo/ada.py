@@ -27,6 +27,7 @@ DEST_MERC = {'gol': (1.5, 3.5), 'can': (7.5, 12.5), 'ama': (2.5, 6.5), 'rem': (2
              'can_c': (2.5, 6.5), 'can_f': (2.5, 6.5), 'rem_c': (8.5, 16.5), 'rem_f': (8.5, 16.5), 'bal_c': (2.5, 6.5), 'bal_f': (2.5, 6.5)}
 # famílias por ordem de prioridade: na Betano (Portugal) há cantos e remates, mas não cartões → os cartões ficam em 4.º
 FAMILIAS = [('can', ('can', 'can_c', 'can_f')), ('rem', ('rem', 'rem_c', 'rem_f', 'bal', 'bal_c', 'bal_f')), ('gol', ('gol', 'btts')),
+            ('v2', ('v2_c', 'v2_f')),
             ('ama', ('ama',)), ('fal', ('fal',))]
 FAM_DE = {m: f for f, ms in FAMILIAS for m in ms}
 GRUPOS = ['gol', 'can', 'ama', 'rem', 'bal', 'fal', 'btts', 'ver', 'pen']
@@ -42,7 +43,7 @@ BOL_MAX = 6
 # 13/12/2026: só entra no boletim e nos destaques o que se pode apostar nas casas portuguesas (vimos Betano, Betclic e
 # Solverde): cantos (todas), remates e remates à baliza (Betano) e golos (todas). Cartões e faltas não há em nenhuma →
 # continuam a ser calculados, guardados e autocorrigidos (estudo), mas só aparecem na ficha do jogo.
-APOSTAVEL = ('can', 'rem', 'gol')
+APOSTAVEL = ('can', 'rem', 'gol', 'v2')       # v2 = «ganha ou chega a +2 golos» (Betano e Betclic), desde 13/12/2026
 BOL_FAM = APOSTAVEL                      # prioridade no boletim: cantos, remates, golos
 try:
     from zoneinfo import ZoneInfo
@@ -76,7 +77,7 @@ ZONA_P = 0.75
 ZONA_MIN = 30
 ZONA_DESVIO = 0.05
 ZONA_Z = -1.65
-ZONA_GRUPOS = ('gol', 'can', 'rem', 'bal', 'can_eq', 'rem_eq', 'bal_eq', 'btts')
+ZONA_GRUPOS = ('gol', 'can', 'rem', 'bal', 'can_eq', 'rem_eq', 'bal_eq', 'btts', 'v2_eq')
 
 
 def zona_de(liga: str, k: str, lado: str) -> tuple[str, str]:
@@ -90,8 +91,9 @@ def zonas_do_jogo(pr: dict) -> dict:
         g = grupo(k)
         if g not in ZONA_GRUPOS:
             continue
-        eq = 'c' if '_c>' in k else 'f' if '_f>' in k else ''
-        for lado, q in (('mais', p), ('menos', 1 - p)):
+        b = k.split('>')[0]
+        eq = 'c' if b.endswith('_c') else 'f' if b.endswith('_f') else ''
+        for lado, q in (('mais', p),) if g == 'v2_eq' else (('mais', p), ('menos', 1 - p)):
             if q >= ZONA_P:
                 chave = (g, lado, eq)
                 if chave not in out or q < out[chave][1]:
@@ -248,6 +250,16 @@ def destaques(pr: dict, casa: str = '', fora: str = '', liga: str = '', fracas: 
             cand = ok
         if cand:
             cand_m.append(min(cand, key=lambda c: c['p']))
+    for m in ('v2_c', 'v2_f'):
+        p2 = pr.get(m)
+        if p2 is not None and p2 >= DEST_MIN:
+            c = {'k': m, 'lado': 'mais', 'm': m, 'L': 0, 'p': p2}
+            f = a_fugir(liga, m, 'mais', fracas) if fracas else None
+            if f:
+                if fugir is not None:
+                    fugir.append({**c, **f})
+            else:
+                cand_m.append(c)
     b = pr.get('btts')
     if b is not None and (b >= DEST_MIN or 1 - b >= DEST_MIN):
         cand_m.append({'k': 'btts', 'lado': 'mais' if b >= DEST_MIN else 'menos', 'm': 'btts', 'L': 0, 'p': b if b >= DEST_MIN else round(1 - b, 4)})
@@ -547,7 +559,7 @@ def main(pasta: str = 'dados') -> dict:
         'recentes': recentes[:60],
         'boletins': [bols[d] for d in sorted(bols, reverse=True)[:30]],
         # estatísticas finais dos jogos dos últimos 10 dias, para a app conferir os boletins que tu jogaste
-        'finais': {g['id']: {'st': g['st'], 'ver': g['ver'], 'pen': g.get('pen')} for g in hist.values() if F.utc(g['data']) > agora - timedelta(days=10)},
+        'finais': {g['id']: {'st': g['st'], 'ver': g['ver'], 'pen': g.get('pen'), 'gm': g.get('gm')} for g in hist.values() if F.utc(g['data']) > agora - timedelta(days=10)},
         'notif': {'n': notif.get('n', 0), 'h': notif.get('h', []), 'publica': N.VAPID_PUBLIC, 'caixa': N.CAIXA},
         'historia': {'jogos': len(hist), 'com_arbitro': sum(1 for g in hist.values() if g.get('ref')),
                      'por_liga': dict(Counter(g['liga'] for g in hist.values()))},

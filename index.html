@@ -246,7 +246,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
 </script>
 <script>
 'use strict';
-const APP_VER = '1.5.8';
+const APP_VER = '1.5.9';
 const DATA_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/miss-ada/dados/ada.json?t=${Date.now()}`;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -271,12 +271,13 @@ const MERC = {
   can_eq: { n: 'Cantos de uma equipa', u: 'cantos', e: '🚩' }, rem_eq: { n: 'Remates de uma equipa', u: 'remates', e: '🎯' }, bal_eq: { n: 'À baliza de uma equipa', u: 'remates à baliza', e: '🥅' }
 };
 ['can', 'rem', 'bal'].forEach(k => { MERC[k + '_c'] = MERC[k + '_f'] = { ...MERC[k + '_eq'] }; });
+MERC.v2_eq = MERC.v2_c = MERC.v2_f = { n: 'Ganha ou chega a +2 golos', u: '', e: '🏁' }; MERC.vit_eq = { n: 'Vitória', u: '', e: '🏆' };
 const _r = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i + 0.5);   // linhas de meio em meio, como nas casas
 const EQ_LINES = { can: _r(0, 10), rem: _r(3, 24), bal: _r(0, 9) };
 /* mostra as 7 linhas mais perto do que se espera (o robô calcula todas) */
 const perto = (Ls, mu, n = 7) => mu == null || Ls.length <= n ? Ls : [...Ls].sort((a, b) => Math.abs(a - mu) - Math.abs(b - mu)).slice(0, n).sort((a, b) => a - b);
 const LINES = { gol: [0.5, 1.5, 2.5, 3.5, 4.5], can: _r(5, 14), ama: [1.5, 2.5, 3.5, 4.5, 5.5, 6.5], rem: _r(15, 32), bal: _r(3, 13), fal: [18.5, 20.5, 22.5, 24.5, 26.5, 28.5] };
-const destTxt = d => d.m === 'btts' ? (d.lado === 'mais' ? 'Ambas marcam' : 'Não marcam as duas') : `${d.lado === 'mais' ? 'Mais' : 'Menos'} de ${lin(d.L)} ${MERC[d.m].u}${d.eq ? ' do ' + d.eq : ''}`;
+const destTxt = d => /^v2_/.test(d.m) ? `${d.eq || (d.m === 'v2_c' ? 'Casa' : 'Fora')} ganha ou chega a +2 golos` : d.m === 'btts' ? (d.lado === 'mais' ? 'Ambas marcam' : 'Não marcam as duas') : `${d.lado === 'mais' ? 'Mais' : 'Menos'} de ${lin(d.L)} ${MERC[d.m].u}${d.eq ? ' do ' + d.eq : ''}`;
 
 /* ícones (traço simples, desenho próprio) */
 const ICP = {
@@ -350,7 +351,7 @@ function logo(name, url, cls) {
 /* ---------- onde se pode apostar (visto a 13/12/2026 na Betano, Betclic e Solverde; a Solverde tem o mesmo que a Betclic e paga menos) ----------
    Cantos: Betano e Betclic (a Betano às vezes tira o «menos» por equipa; a Betclic paga mais). Remates e remates à baliza: só a Betano.
    Golos: todas. Cartões e faltas: nenhuma → a Ada calcula e guarda (estudo), mas não entram nos destaques nem no boletim. */
-const ONDE = { can: 'Betano · Betclic', rem: 'Betano', bal: 'Betano', gol: 'todas as casas', btts: 'todas as casas', ama: 'não há nas casas PT', fal: 'não há nas casas PT' };
+const ONDE = { v2: 'Betano · Betclic', can: 'Betano · Betclic', rem: 'Betano', bal: 'Betano', gol: 'todas as casas', btts: 'todas as casas', ama: 'não há nas casas PT', fal: 'não há nas casas PT' };
 const ondeTxt = m => ONDE[String(m).split('_')[0]] || '';
 const ondeTag = k => ONDE[k] ? ` <span class="tg"${/não há/.test(ONDE[k]) ? ' style="opacity:.7"' : ''}>${ONDE[k]}</span>` : '';
 /* ---------- 🎟️ Betano ↗ (igual em todos os Misters) ----------
@@ -486,6 +487,12 @@ function resultadoJS(k, f) {
   if (k === 'btts') return st.gol[0] > 0 && st.gol[1] > 0;
   if (k === 'gol_casa>0.5') return st.gol[0] > 0; if (k === 'gol_fora>0.5') return st.gol[1] > 0;
   if (k === 'ver') return (f.ver[0] + f.ver[1]) > 0; if (k === 'pen') return f.pen == null ? null : f.pen > 0;
+  if (k === 'vit_c' || k === 'vit_f') return k === 'vit_c' ? st.gol[0] > st.gol[1] : st.gol[1] > st.gol[0];
+  if (k === 'v2_c' || k === 'v2_f') {   // ganhou, ou esteve 2 golos à frente em algum momento (minutos dos golos)
+    if (!f.gm) return null; const s1 = k === 'v2_c' ? 1 : -1; let d = 0, top = 0;
+    [...f.gm].sort((a, b) => a[0] - b[0]).forEach(([, q]) => { d += (q === 'h' ? 1 : -1) * s1; top = Math.max(top, d); });
+    return (k === 'v2_c' ? st.gol[0] > st.gol[1] : st.gol[1] > st.gol[0]) || top >= 2;
+  }
   const [b, L] = k.split('>'), x = parseFloat(L);
   if (b.endsWith('_c') || b.endsWith('_f')) { const s = st[b.slice(0, -2)]; return s ? s[b.endsWith('_c') ? 0 : 1] > x : null; }
   return st[b] ? st[b][0] + st[b][1] > x : null;
@@ -752,6 +759,15 @@ function fugirHoje(J) {
   const L = J.filter(j => (j.fugir || []).length);
   return L.length ? `<div class="pn">${pnH('🚫 A fugir', 'a Ada falha aqui')}${L.map(j => `<div class="why" style="cursor:pointer" onclick="openJogo('${j.id}')"><span>${esc(j.casa)} – ${esc(j.fora)}<br>${j.fugir.map(f => `<span class="small muted">${fugirTxt(f)}</span>`).join('<br>')}</span><span class="small muted">${hh(j.data)}</span></div>`).join('')}<p class="small muted">Linhas que pareciam seguras mas estão numa zona onde a Ada tem falhado mais do que promete. Ficaram fora dos destaques e do boletim.</p></div>` : '';
 }
+/* ---------- 🏁 «ganha ou chega a +2 golos» (Betano e Betclic: «+2 golos de vantagem») ----------
+   Estudo de 13/12/2026 (36 mil jogos): em 1 a 2 jogos em cada 100 o favorito esteve 2 golos à frente e não ganhou — esses
+   ficam salvos. Por isso o +2 só compensa se a casa pagar quase o mesmo que pela vitória. */
+function painelMais2(j) {
+  const pr = j.pr || {}; if (pr.v2_c == null) return '';
+  const linha = (lado, nome) => { const v = pr['vit_' + lado], v2 = pr['v2_' + lado]; if (v == null) return '';
+    return `<div class="why" style="align-items:center"><span>${esc(nome)}<br><span class="small muted">vitória ${pct(v)} · +2 salva mais ${num((v2 - v) * 100, 1)} em 100 · o +2 compensa se pagar pelo menos ${pct(v / v2)} da odd da vitória</span></span><span class="col"><b class="tap ${noMeu(j.id, 'v2_' + lado, 'mais') ? 'sel' : ''}" onclick="addLeg('${j.id}','v2_${lado}','mais')">${pct(v2)}</b><span class="small muted">justa ${fmtOdd(justa(v2))}</span></span></div>`; };
+  return `<div class="pn"><div class="mk">🏁 Ganha ou chega a +2 golos${ondeTag('v2')}</div>${linha('c', j.casa)}${linha('f', j.fora)}<p class="small muted">Ganha se a equipa vencer ou se chegar a estar 2 golos à frente em qualquer momento. Toca na percentagem para juntar ao teu boletim.</p></div>`;
+}
 function gameCard(j) {
   const E = j.esp || {}, s = k => E[k] ? num(E[k][0] + E[k][1], 1) : '—';
   const live = j.estado && j.estado !== 'pre';
@@ -812,7 +828,7 @@ function openJogo(id) {
   ${(j.fugir || []).length ? `<div class="pn">${pnH('🚫 A fugir', 'a Ada falha aqui')}${j.fugir.map(f => `<div class="why"><span class="small">${fugirTxt(f)}</span></div>`).join('')}<p class="small muted">Estas linhas tinham 80% ou mais, mas estão numa zona onde a Ada tem falhado mais do que promete. Ficaram fora dos destaques e do boletim. Vê em Mais → O que a Ada aprendeu.</p></div>` : ''}
   ${onzePanel(j)}
   <div class="pn">${pnH('Ajustes')}${fat.join('')}<p class="small muted">Base: ${am.casa || 0} jogos do ${esc(j.casa)} e ${am.fora || 0} do ${esc(j.fora)} (${am.liga || 0} jogos da liga). Os jogos recentes contam mais.</p></div>
-  ${['can', 'rem', 'bal', 'gol', 'ama', 'fal'].map(k => `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k].n}${ondeTag(k)}<span class="muted small" style="margin-left:auto">esperados ${E[k] ? num(E[k][0] + E[k][1], 1) : '—'}</span></div>${linhas(j, k)}</div>${EQ_LINES[k] ? `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k + '_eq'].n.replace('uma equipa', 'cada equipa')}${ondeTag(k)}<span class="muted small" style="margin-left:auto">${E[k] ? `${num(E[k][0], 1)} – ${num(E[k][1], 1)}` : ''}</span></div>${linhasEq(j, k)}</div>` : ''}`).join('')}
+  ${['can', 'rem', 'bal', 'gol'].map(k => `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k].n}${ondeTag(k)}<span class="muted small" style="margin-left:auto">esperados ${E[k] ? num(E[k][0] + E[k][1], 1) : '—'}</span></div>${linhas(j, k)}</div>${EQ_LINES[k] ? `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k + '_eq'].n.replace('uma equipa', 'cada equipa')}${ondeTag(k)}<span class="muted small" style="margin-left:auto">${E[k] ? `${num(E[k][0], 1)} – ${num(E[k][1], 1)}` : ''}</span></div>${linhasEq(j, k)}</div>` : ''}`).join('')}${painelMais2(j)}${['ama', 'fal'].map(k => `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k].n}${ondeTag(k)}<span class="muted small" style="margin-left:auto">esperados ${E[k] ? num(E[k][0] + E[k][1], 1) : '—'}</span></div>${linhas(j, k)}</div>${EQ_LINES[k] ? `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k + '_eq'].n.replace('uma equipa', 'cada equipa')}${ondeTag(k)}<span class="muted small" style="margin-left:auto">${E[k] ? `${num(E[k][0], 1)} – ${num(E[k][1], 1)}` : ''}</span></div>${linhasEq(j, k)}</div>` : ''}`).join('')}
   <div class="pn">${pnH('Golos de cada equipa')}<div class="why"><span>${esc(j.casa)} marca</span><b>${pct(pr['gol_casa>0.5'])}</b></div><div class="why"><span>${esc(j.fora)} marca</span><b>${pct(pr['gol_fora>0.5'])}</b></div></div>
   <p class="small muted" style="text-align:center">Previsão feita ${j.feito_em ? ago(j.feito_em) : ''} e congelada no apito para ser conferida depois.</p>`);
 }

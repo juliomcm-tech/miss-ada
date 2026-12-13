@@ -90,8 +90,30 @@ def resumo(liga: str, eid: str) -> dict | None:
     pen = sum(1 for k in ke if str((k.get('type') or {}).get('text', '')).startswith('Penalty'))
     off = (s.get('gameInfo') or {}).get('officials') or []
     ref = (off[0].get('displayName') or off[0].get('fullName')) if off else None
+    # minutos dos golos (para o «ganha ou chega a +2»): [[minuto, 'h'|'a'], …]; None se não baterem com o resultado
+    gm = []
+    for k in ke:
+        if not k.get('scoringPlay'):
+            continue
+        mm = minuto((k.get('clock') or {}).get('displayValue'))
+        tn = (k.get('team') or {}).get('displayName')
+        lado = 'h' if tn == nome['home'] else 'a' if tn == nome['away'] else None
+        if mm is None or lado is None:
+            gm = None
+            break
+        gm.append([mm, lado])
+    if gm is not None and len(gm) != st['gol'][0] + st['gol'][1]:
+        gm = None
     return {'id': str(eid), 'liga': liga, 'data': comp.get('date'), 'h': nome['home'], 'a': nome['away'], 'st': st, 'ver': ver,
-            'pen': pen if ke else None, 'ref': ref}
+            'pen': pen if ke else None, 'ref': ref, 'gm': gm if ke else None}
+
+
+def minuto(s) -> int | None:
+    """«45'+2'» → 47; «67'» → 67."""
+    try:
+        return sum(int(x) for x in str(s).replace("'", '').split('+') if x.strip())
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def onze(liga: str, eid: str) -> list[list[str]] | None:

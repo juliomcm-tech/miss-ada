@@ -31,6 +31,9 @@ PRIOR = 20.0      # jogos «fictícios» na média da liga
 # fortes e fracos (equipas fracas: previa 8,9 remates, saíam 7,6; fortes: 15,1 → 16,5). Testado às cegas com
 # ~20 mil jogos-equipa (Portugal e Inglaterra): com 5 o erro desce por equipa e nos totais. Golos e cartões ficam a 20.
 PRIOR_K = {'can': 5.0, 'rem': 5.0, 'bal': 5.0}
+# vitória e «ganha ou chega a +2»: com 20 a Ada dizia 64% e acontecia 80% (favoritos esmagados para a média); com 2 bate certo
+# (às cegas, 7 586 jogos de Portugal e Inglaterra, 2019–2026). As linhas de golos continuam com 20 (aí 20 é melhor).
+PRIOR_RES = 2.0
 MODELO_V = 2
 JANELA = 800      # dias de história usados
 MIN_JOGOS = 120   # jogos da liga precisos para prever
@@ -153,7 +156,8 @@ class Ada:
             mh = sum(w * g['st'][k][0] for w, g in zip(W, G)) / SW
             ma = sum(w * g['st'][k][1] for w, g in zip(W, G)) / SW
 
-            def rate(team):
+            def rate(team, pk=None):
+                pk = PRIOR_K.get(k, PRIOR) if pk is None else pk
                 fa = fd = wa = 0.0
                 n = 0
                 if euro:
@@ -167,16 +171,19 @@ class Ada:
                         if g['liga'] not in EUROPA:
                             ra, rd = 1 + 0.6 * (ra - 1), 1 + 0.6 * (rd - 1)
                         fa += w * ra; fd += w * rd; wa += w; n += 1
-                    return (fa + PRIOR_K.get(k, PRIOR)) / (wa + PRIOR_K.get(k, PRIOR)), (fd + PRIOR_K.get(k, PRIOR)) / (wa + PRIOR_K.get(k, PRIOR)), n
+                    return (fa + pk) / (wa + pk), (fd + pk) / (wa + pk), n
                 for w, g in zip(W, G):
                     if g['h'] == team:
                         fa += w * g['st'][k][0] / mh; fd += w * g['st'][k][1] / ma; wa += w; n += 1
                     elif g['a'] == team:
                         fa += w * g['st'][k][1] / ma; fd += w * g['st'][k][0] / mh; wa += w; n += 1
-                return (fa + PRIOR_K.get(k, PRIOR)) / (wa + PRIOR_K.get(k, PRIOR)), (fd + PRIOR_K.get(k, PRIOR)) / (wa + PRIOR_K.get(k, PRIOR)), n
+                return (fa + pk) / (wa + pk), (fd + pk) / (wa + pk), n
             ah, dh, nh = rate(casa)
             aa, da, na = rate(fora)
             esp[k] = [mh * ah * da, ma * aa * dh]
+            if k == 'gol':   # para vitória e «+2»: golos de cada equipa com menos «puxar para a média» (estudo de 13/12)
+                a2, d2, _ = rate(casa, PRIOR_RES); a3, d3, _ = rate(fora, PRIOR_RES)
+                esp_res = [mh * a2 * d3, ma * a3 * d2]
             forca[k] = {'casa': [round(ah, 3), round(dh, 3)], 'fora': [round(aa, 3), round(da, 3)]}
         n_casa = len(jogos_eq[casa]) if euro else sum(1 for g in G if casa in (g['h'], g['a']))
         n_fora = len(jogos_eq[fora]) if euro else sum(1 for g in G if fora in (g['h'], g['a']))
@@ -282,6 +289,11 @@ class Ada:
         # golos de cada equipa
         pr['gol_casa>0.5'] = round(1 - math.exp(-lh), 4)
         pr['gol_fora>0.5'] = round(1 - math.exp(-la), 4)
+        # vitória e «ganha ou chega a 2 golos de vantagem» (o mercado «+2 golos» da Betano e da Betclic)
+        rc, rf = esp_res
+        vc, vf = p_vitorias(rc, rf)
+        pr['vit_c'], pr['vit_f'] = round(vc, 4), round(vf, 4)
+        pr['v2_c'], pr['v2_f'] = round(p_ganha_ou_2(rc, rf), 4), round(p_ganha_ou_2(rf, rc), 4)
         vm = lg_ver * (arb['ver'] if arb and arb['jogos'] else 1.0) * (der['ver'] if der else 1.0)
         pr['ver'] = round(1 - math.exp(-vm), 4)
         if lg_pen is not None:
@@ -299,6 +311,46 @@ class Ada:
         }
 
 
+def p_ganha_ou_2(lc: float, lf: float, passos: int = 90) -> float:
+    """P(a equipa A ganha OU chega a estar 2 golos à frente em algum momento). Golos como processos de Poisson ao longo
+    do jogo (minuto a minuto). Estudo de 13/12/2026 (36 mil jogos, 8 ligas): bate com a realidade a 2–3 pontos."""
+    D = {0: 1.0}
+    ph, pa = lc / passos, lf / passos
+    chegou = 0.0
+    for _ in range(passos):
+        N = {}
+        for d, p in D.items():
+            for dd, q in ((1, ph), (-1, pa), (0, 1 - ph - pa)):
+                nd = d + dd
+                if nd >= 2:
+                    chegou += p * q
+                else:
+                    N[nd] = N.get(nd, 0.0) + p * q
+        D = N
+    return chegou + sum(p for d, p in D.items() if d >= 1)
+
+
+def p_vitorias(lc: float, lf: float) -> tuple[float, float]:
+    pc = [math.exp(-lc) * lc ** k / math.factorial(k) for k in range(12)]
+    pf = [math.exp(-lf) * lf ** k / math.factorial(k) for k in range(12)]
+    vc = sum(pc[i] * pf[j] for i in range(12) for j in range(12) if i > j)
+    vf = sum(pc[i] * pf[j] for i in range(12) for j in range(12) if j > i)
+    return vc, vf
+
+
+def _mais2(jogo: dict, lado: str) -> bool | None:
+    gm = jogo.get('gm')
+    if gm is None:
+        return None
+    dif = top = 0
+    for _, quem in sorted(gm, key=lambda x: x[0]):
+        dif += (1 if quem == 'h' else -1) * (1 if lado == 'c' else -1)
+        top = max(top, dif)
+    g = jogo['st']['gol']
+    ganhou = g[0] > g[1] if lado == 'c' else g[1] > g[0]
+    return ganhou or top >= 2
+
+
 def resultado(pr_key: str, jogo: dict) -> bool | None:
     """Confere uma linha com o jogo acabado. jogo tem st, ver, pen."""
     if pr_key == 'btts':
@@ -307,6 +359,11 @@ def resultado(pr_key: str, jogo: dict) -> bool | None:
         return jogo['st']['gol'][0] > 0
     if pr_key == 'gol_fora>0.5':
         return jogo['st']['gol'][1] > 0
+    if pr_key in ('vit_c', 'vit_f'):
+        g = jogo['st']['gol']
+        return g[0] > g[1] if pr_key == 'vit_c' else g[1] > g[0]
+    if pr_key in ('v2_c', 'v2_f'):
+        return _mais2(jogo, pr_key[-1])
     if pr_key == 'ver':
         return sum(jogo['ver']) > 0
     if pr_key == 'pen':

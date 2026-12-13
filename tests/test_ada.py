@@ -352,5 +352,34 @@ class Semente(unittest.TestCase):
             self.assertLess(A.correcao(agg)['can'][9], 0)                     # 90% prometidos, ~80% → puxa para baixo
 
 
+class MaisDois(unittest.TestCase):
+    def test_modelo_de_tempo(self):
+        v2 = M.p_ganha_ou_2(2.2, 0.8); vc, vf = M.p_vitorias(2.2, 0.8)
+        self.assertGreater(v2, vc)                          # inclui as vitórias e os «salvos»
+        self.assertLess(v2 - vc, 0.05)                      # os salvos são poucos (estudo: 1 a 2 em 100)
+        self.assertAlmostEqual(M.p_ganha_ou_2(1.3, 1.3), M.p_ganha_ou_2(1.3, 1.3))
+        self.assertGreater(M.p_ganha_ou_2(1.3, 1.0), M.p_ganha_ou_2(1.0, 1.3))
+
+    def test_conferir_com_minutos(self):
+        j = {'st': {'gol': [2, 2]}, 'gm': [[10, 'h'], [30, 'h'], [60, 'a'], [88, 'a']]}   # esteve 2-0 e empatou
+        self.assertTrue(M.resultado('v2_c', j)); self.assertFalse(M.resultado('vit_c', j))
+        self.assertFalse(M.resultado('v2_f', j))
+        j2 = {'st': {'gol': [1, 3]}, 'gm': [[5, 'h'], [50, 'a'], [70, 'a'], [80, 'a']]}
+        self.assertTrue(M.resultado('v2_f', j2)); self.assertFalse(M.resultado('v2_c', j2))
+        self.assertIsNone(M.resultado('v2_c', {'st': {'gol': [1, 0]}}))                # sem minutos → não confere
+        self.assertEqual(A.grupo('v2_c'), 'v2_eq')
+
+    def test_previsao_e_destaque(self):
+        H = [A.para_modelo(g) for g in historia()]
+        p = M.Ada(H).prever('por.1', 'Benfica', 'Casa Pia', datetime(2026, 12, 2, tzinfo=timezone.utc), None)['pr']
+        self.assertTrue(p['v2_c'] >= p['vit_c'] and p['v2_f'] >= p['vit_f'])
+        d = A.destaques({'v2_c': 0.86, 'v2_f': 0.05, 'can>12.5': 0.5}, 'Benfica', 'Arouca', 'por.1')
+        self.assertEqual([(x['fam'], x['eq']) for x in d], [('v2', 'Benfica')])
+        z = A.zonas_do_jogo({'v2_c': 0.86, 'v2_f': 0.9})
+        self.assertIn(('v2_eq', 'mais', 'c'), z); self.assertIn(('v2_eq', 'mais', 'f'), z)
+        self.assertFalse(any(k[1] == 'menos' and k[0] == 'v2_eq' for k in z))        # o «menos» de +2 não existe nas casas
+        self.assertEqual(F.minuto("45'+2'"), 47); self.assertEqual(F.minuto("67'"), 67)
+
+
 if __name__ == '__main__':
     unittest.main()
