@@ -246,7 +246,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
 </script>
 <script>
 'use strict';
-const APP_VER = '1.5.7';
+const APP_VER = '1.5.8';
 const DATA_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/miss-ada/dados/ada.json?t=${Date.now()}`;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -271,8 +271,11 @@ const MERC = {
   can_eq: { n: 'Cantos de uma equipa', u: 'cantos', e: '🚩' }, rem_eq: { n: 'Remates de uma equipa', u: 'remates', e: '🎯' }, bal_eq: { n: 'À baliza de uma equipa', u: 'remates à baliza', e: '🥅' }
 };
 ['can', 'rem', 'bal'].forEach(k => { MERC[k + '_c'] = MERC[k + '_f'] = { ...MERC[k + '_eq'] }; });
-const EQ_LINES = { can: [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5], rem: [6.5, 8.5, 10.5, 12.5, 14.5, 16.5], bal: [1.5, 2.5, 3.5, 4.5, 5.5, 6.5] };
-const LINES = { gol: [0.5, 1.5, 2.5, 3.5, 4.5], can: [6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5], ama: [1.5, 2.5, 3.5, 4.5, 5.5, 6.5], rem: [18.5, 20.5, 22.5, 24.5, 26.5, 28.5], bal: [5.5, 6.5, 7.5, 8.5, 9.5, 10.5], fal: [18.5, 20.5, 22.5, 24.5, 26.5, 28.5] };
+const _r = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i + 0.5);   // linhas de meio em meio, como nas casas
+const EQ_LINES = { can: _r(0, 10), rem: _r(3, 24), bal: _r(0, 9) };
+/* mostra as 7 linhas mais perto do que se espera (o robô calcula todas) */
+const perto = (Ls, mu, n = 7) => mu == null || Ls.length <= n ? Ls : [...Ls].sort((a, b) => Math.abs(a - mu) - Math.abs(b - mu)).slice(0, n).sort((a, b) => a - b);
+const LINES = { gol: [0.5, 1.5, 2.5, 3.5, 4.5], can: _r(5, 14), ama: [1.5, 2.5, 3.5, 4.5, 5.5, 6.5], rem: _r(15, 32), bal: _r(3, 13), fal: [18.5, 20.5, 22.5, 24.5, 26.5, 28.5] };
 const destTxt = d => d.m === 'btts' ? (d.lado === 'mais' ? 'Ambas marcam' : 'Não marcam as duas') : `${d.lado === 'mais' ? 'Mais' : 'Menos'} de ${lin(d.L)} ${MERC[d.m].u}${d.eq ? ' do ' + d.eq : ''}`;
 
 /* ícones (traço simples, desenho próprio) */
@@ -712,6 +715,7 @@ function bolPanel(b, ico) {
     <div class="why"><span><b>Tudo certo</b> (${b.sel.length} seleç${b.sel.length > 1 ? 'ões' : 'ão'})</span><b style="color:var(--red2)">${pct(b.p)}</b></div>
     <div class="row w" style="margin-top:8px">${comecou ? '' : `<button class="btn fill" style="flex:1 1 100%" onclick="usarBoletim('${b.dia}')">🧾 Usar como o meu boletim</button>`}<button class="btn" style="flex:1" onclick="copiarBoletim('${b.dia}')">📋 Copiar</button><button class="btn" style="flex:1" onclick="partilharImg('ada','${b.dia}')">📤 Imagem</button></div>
     <p class="small muted">Uma seleção por jogo, cada uma com 82% ou mais, juntas acima de 70%. Prioridade: cantos, depois remates e golos (cartões não entram: não há nas casas portuguesas). Em cada 10 boletins assim, uns 3 falham.</p>
+    <p class="small muted">${MARGEM_TXT}</p>
     <p class="small muted">«Betano ↗» abre o jogo (ou a Betano) e «Betclic ↗» abre a Betclic; os dois copiam o nome do jogo para colares na pesquisa da app. Nos cantos, a Betclic costuma pagar mais. Quem confirma a aposta és sempre tu.</p></div>`;
 }
 function viewInicio() {
@@ -725,11 +729,28 @@ function viewInicio() {
     <div class="kpis"><div class="kpi"><b>${tot[0] || 0}</b><small>destaques conferidos</small></div><div class="kpi"><b>${tot[0] ? pct(tot[2] / tot[0]) : '—'}</b><small>prometia</small></div><div class="kpi"><b class="${tot[0] ? (tot[1] / tot[0] >= tot[2] / tot[0] - 0.03 ? 'pos' : 'neg') : ''}">${tot[0] ? pct(tot[1] / tot[0]) : '—'}</b><small>saiu</small></div></div></div>
   <div class="say">${FACE('face')}<div class="small">${esc(adaSays(J))}</div></div>
   ${bolPanel(bolHoje())}
+  ${fugirHoje(hoje.length ? hoje : J)}
   <div class="pn">${pnH(ic('star') + ' Mais prováveis', 'a partir de 80%')}
     ${top.length ? top.map(d => `<div class="why" style="cursor:pointer" onclick="openJogo('${d.j.id}')"><span>${MERC[d.m].e} ${esc(destTxt(d))}<br><span class="small muted">${esc(d.j.casa)} – ${esc(d.j.fora)} · ${dayName(dayKey(d.j.data))} ${hh(d.j.data)}</span></span><b>${pct(d.p)}</b></div>`).join('') : '<p class="muted small">Ainda sem jogos previstos. O robô passa de 2 em 2 horas.</p>'}
     <p class="small muted">«Mais provável» quer dizer que acontece em cerca de 8 a 9 jogos em cada 10, não em todos.</p></div>
   ${J.some(j => j.derbi) ? `<div class="pn">${pnH(ic('fire') + ' Dérbis')}${J.filter(j => j.derbi).map(gameCard).join('')}</div>` : ''}
   <button class="btn fill full" onclick="go('jogos')">${ic('ball')} Ver todos os jogos</button>`;
+}
+/* ---------- 🧠 cérebro «fugir»: zonas (liga × mercado × lado) onde a Ada falha mais do que promete ---------- */
+const zonaNome = z => { const [lg, g, lado] = String(z).split('|'); return `${lg === 'todas' ? 'todas as ligas' : ligaNome(lg)} · ${(MERC[g] || MERC[g.split('_')[0]] || { n: g }).n} · ${lado}`; };
+const fugirTxt = f => `${esc(destTxt(f))} ${pct(f.p)} — em «${esc(zonaNome(f.zona))}» prometia ${pct(f.prometia)} e acertou ${pct(f.acertou)} (${f.n} jogos)`;
+const MARGEM_TXT = 'Odd justa = 1 ÷ probabilidade. A casa fica sempre com uma parte: nos cantos 18–25%, nos remates ~16%, nos golos ~5%. Só vale a pena se a odd que te pagam for maior do que a justa — é a margem, e não o acerto, que faz perder com 85%.';
+function openCerebro() {
+  const S = D.estatisticas || {}, Z = S.zonas || {}, F = S.fracas || {};
+  const linhasZ = Object.entries(Z).filter(([z, v]) => v[0] >= 10).sort((a, b) => (b[1][1] - b[1][2]) / b[1][0] - (a[1][1] - a[1][2]) / a[1][0]).reverse();
+  const lin = ([z, [n, h, sp]]) => `<div class="why"><span>${F[z] ? '🚫 ' : ''}${esc(zonaNome(z))}<br><span class="small muted">${n} jogos</span></span><span class="col"><b class="${(h - sp) / n <= -0.03 ? 'neg' : (h - sp) / n >= 0.02 ? 'pos' : ''}">${pct(h / n)}</b><span class="small muted">prometia ${pct(sp / n)}</span></span></div>`;
+  openSheet('🧠 O que a Ada aprendeu', `<div class="pn small">A Ada confere sozinha cada jogo. Para cada zona (liga · mercado · mais ou menos) compara o que prometia com 75% ou mais com o que aconteceu. Quando uma zona tem 30 jogos ou mais, falha 5 pontos ou mais abaixo do prometido e isso já não se explica por sorte, fica <b>🚫 a fugir</b>: sai dos destaques e do boletim seguro e aparece como aviso. Se voltar a acertar, sai da lista sozinha.</div>
+  <div class="pn">${pnH('🚫 A fugir')}${Object.keys(F).length ? Object.entries(F).map(([z, v]) => `<div class="why"><span>${esc(zonaNome(z))}<br><span class="small muted">${v.n} jogos</span></span><span class="col"><b class="neg">${pct(v.acertou)}</b><span class="small muted">prometia ${pct(v.prometia)}</span></span></div>`).join('') : '<p class="small muted">Ainda nenhuma. Precisa de 30 jogos conferidos numa zona antes de julgar.</p>'}</div>
+  <div class="pn">${pnH('Todas as zonas', 'do pior para o melhor')}${linhasZ.length ? linhasZ.slice(0, 40).map(lin).join('') : '<p class="small muted">Ainda a juntar jogos (aparecem a partir de 10).</p>'}</div>`);
+}
+function fugirHoje(J) {
+  const L = J.filter(j => (j.fugir || []).length);
+  return L.length ? `<div class="pn">${pnH('🚫 A fugir', 'a Ada falha aqui')}${L.map(j => `<div class="why" style="cursor:pointer" onclick="openJogo('${j.id}')"><span>${esc(j.casa)} – ${esc(j.fora)}<br>${j.fugir.map(f => `<span class="small muted">${fugirTxt(f)}</span>`).join('<br>')}</span><span class="small muted">${hh(j.data)}</span></div>`).join('')}<p class="small muted">Linhas que pareciam seguras mas estão numa zona onde a Ada tem falhado mais do que promete. Ficaram fora dos destaques e do boletim.</p></div>` : '';
 }
 function gameCard(j) {
   const E = j.esp || {}, s = k => E[k] ? num(E[k][0] + E[k][1], 1) : '—';
@@ -739,7 +760,7 @@ function gameCard(j) {
     <div class="tm"><div class="tr">${logo(j.casa, j.lc)}<span class="nm">${esc(j.casa)}</span>${live && j.res ? `<b>${esc(j.res[0])}</b>` : `<span class="ex">${E.gol ? num(E.gol[0], 1) : ''} golos</span>`}</div>
       <div class="tr">${logo(j.fora, j.lf)}<span class="nm">${esc(j.fora)}</span>${live && j.res ? `<b>${esc(j.res[1])}</b>` : `<span class="ex">${E.gol ? num(E.gol[1], 1) : ''} golos</span>`}</div></div>
     <div class="chips">${(j.dest || []).slice(0, 3).map(d => `<span class="chip ${d.lado === 'mais' ? 'r' : 'b'}">${MERC[d.m].e} ${esc(destTxt(d))} <b>${pct(d.p)}</b></span>`).join('') || `<span class="chip">⚽ ${s('gol')} · 🚩 ${s('can')} · 🟨 ${s('ama')}</span>`}</div>
-    <div class="chips">${onzeChip(j)}${j.derbi ? '<span class="tg r">🔥 dérbi</span>' : ''}${j.arbitro && j.arbitro.jogos ? `<span class="tg b">🧑‍⚖️ ${esc(j.arbitro.nome)}</span>` : ''}<span class="tg">🟥 vermelho ${pct(j.pr && j.pr.ver)}</span>${j.pr && j.pr.pen != null ? `<span class="tg">⚪ penálti ${pct(j.pr.pen)}</span>` : ''}</div></div>`;
+    <div class="chips">${(j.fugir || []).length ? `<span class="tg r">🚫 a fugir ${j.fugir.length}</span>` : ''}${onzeChip(j)}${j.derbi ? '<span class="tg r">🔥 dérbi</span>' : ''}${j.arbitro && j.arbitro.jogos ? `<span class="tg b">🧑‍⚖️ ${esc(j.arbitro.nome)}</span>` : ''}<span class="tg">🟥 vermelho ${pct(j.pr && j.pr.ver)}</span>${j.pr && j.pr.pen != null ? `<span class="tg">⚪ penálti ${pct(j.pr.pen)}</span>` : ''}</div></div>`;
 }
 /* ordem dos jogos: por hora, ou pela percentagem mais alta das 3 primeiras seleções de cada jogo (a mesma que aparece no cartão) */
 const topP = j => Math.max(0, ...(j.dest || []).slice(0, 3).map(d => d.p));
@@ -759,17 +780,18 @@ function viewJogos() {
 }
 function linhas(j, k) {
   const pr = j.pr || {};
-  return `<div class="lnh"><span>Linha</span><span></span><span>Mais</span><span>Menos</span></div>` + LINES[k].map(L => {
+  const E = (j.esp || {})[k], Ls = perto(LINES[k].filter(L => pr[`${k}>${L}`] != null), E ? E[0] + E[1] : null);
+  return `<div class="lnh"><span>Linha</span><span></span><span>Mais</span><span>Menos</span></div>` + Ls.map(L => {
     const p = pr[`${k}>${L}`]; if (p == null) return '';
     return `<div class="ln ${p >= 0.8 ? 'hot' : p <= 0.2 ? 'cold' : ''}"><span>${lin(L)}</span><span class="bar"><i style="width:${Math.round(p * 100)}%"></i></span><span class="p tap ${noMeu(j.id, `${k}>${L}`, 'mais') ? 'sel' : ''}" onclick="addLeg('${j.id}','${k}>${L}','mais')">${pct(p)}</span><span class="p m tap ${noMeu(j.id, `${k}>${L}`, 'menos') ? 'sel' : ''}" onclick="addLeg('${j.id}','${k}>${L}','menos')">${pct(1 - p)}</span></div>`;
   }).join('');
 }
 function linhasEq(j, k) {
-  const pr = j.pr || {}, row = (lado, nome) => `<div class="mk small" style="margin:10px 0 2px">${esc(nome)}</div><div class="lnh"><span>Linha</span><span></span><span>Mais</span><span>Menos</span></div>` + EQ_LINES[k].map(L => {
+  const pr = j.pr || {}, E = (j.esp || {})[k], row = (lado, nome) => `<div class="mk small" style="margin:10px 0 2px">${esc(nome)}</div><div class="lnh"><span>Linha</span><span></span><span>Mais</span><span>Menos</span></div>` + perto(EQ_LINES[k].filter(L => pr[`${k}_${lado}>${L}`] != null), E ? E[lado === 'c' ? 0 : 1] : null).map(L => {
     const p = pr[`${k}_${lado}>${L}`]; if (p == null) return '';
     return `<div class="ln ${p >= 0.8 ? 'hot' : p <= 0.2 ? 'cold' : ''}"><span>${lin(L)}</span><span class="bar"><i style="width:${Math.round(p * 100)}%"></i></span><span class="p tap ${noMeu(j.id, `${k}_${lado}>${L}`, 'mais') ? 'sel' : ''}" onclick="addLeg('${j.id}','${k}_${lado}>${L}','mais')">${pct(p)}</span><span class="p m tap ${noMeu(j.id, `${k}_${lado}>${L}`, 'menos') ? 'sel' : ''}" onclick="addLeg('${j.id}','${k}_${lado}>${L}','menos')">${pct(1 - p)}</span></div>`;
   }).join('');
-  return pr[`${k}_c>${EQ_LINES[k][2]}`] == null ? '' : row('c', j.casa) + row('f', j.fora);
+  return !EQ_LINES[k].some(L => pr[`${k}_c>${L}`] != null) ? '' : row('c', j.casa) + row('f', j.fora);
 }
 function openJogo(id) {
   const j = (D.jogos || []).find(x => x.id === id); if (!j) return;
@@ -786,7 +808,8 @@ function openJogo(id) {
   <div class="vs"><div class="t">${logo(j.casa, j.lc, 'lg')}<b>${esc(j.casa)}</b></div><div class="x2">vs</div><div class="t">${logo(j.fora, j.lf, 'lg')}<b>${esc(j.fora)}</b></div></div>
   <div class="pn">${pnH('O que se espera', 'casa – fora')}<div class="esp">${c('gol', 'golos')}${c('can', 'cantos')}${c('ama', 'amarelos')}${c('rem', 'remates')}${c('bal', 'à baliza')}${c('fal', 'faltas')}</div>
     <div class="esp" style="margin-top:6px"><div class="c"><b>${pct(pr.btts)}</b><small>ambas marcam</small></div><div class="c"><b>${pct(pr.ver)}</b><small>há vermelho</small></div><div class="c"><b>${pct(pr.pen)}</b><small>há penálti</small></div></div></div>
-  ${(j.dest || []).length ? `<div class="pn">${pnH(ic('star') + ' Mais prováveis', 'toca no + para o teu boletim')}${j.dest.map(d => `<div class="why" style="align-items:center"><span>${MERC[d.m].e} ${esc(destTxt(d))}<br>${oddVeredicto(d.p, ODDS[legKey({ gid: j.id, k: d.k, lado: d.lado })])}</span><span class="col"><b>${pct(d.p)}</b><span class="row">${Date.parse(j.data) > Date.now() ? oddInput(legKey({ gid: j.id, k: d.k, lado: d.lado })) + btnAdd(j.id, d.k, d.lado) : ''}</span></span></div>`).join('')}</div>` : ''}
+  ${(j.dest || []).length ? `<div class="pn">${pnH(ic('star') + ' Mais prováveis', 'toca no + para o teu boletim')}${j.dest.map(d => `<div class="why" style="align-items:center"><span>${MERC[d.m].e} ${esc(destTxt(d))}<br>${oddVeredicto(d.p, ODDS[legKey({ gid: j.id, k: d.k, lado: d.lado })])}</span><span class="col"><b>${pct(d.p)}</b><span class="row">${Date.parse(j.data) > Date.now() ? oddInput(legKey({ gid: j.id, k: d.k, lado: d.lado })) + btnAdd(j.id, d.k, d.lado) : ''}</span></span></div>`).join('')}<p class="small muted">${MARGEM_TXT}</p></div>` : ''}
+  ${(j.fugir || []).length ? `<div class="pn">${pnH('🚫 A fugir', 'a Ada falha aqui')}${j.fugir.map(f => `<div class="why"><span class="small">${fugirTxt(f)}</span></div>`).join('')}<p class="small muted">Estas linhas tinham 80% ou mais, mas estão numa zona onde a Ada tem falhado mais do que promete. Ficaram fora dos destaques e do boletim. Vê em Mais → O que a Ada aprendeu.</p></div>` : ''}
   ${onzePanel(j)}
   <div class="pn">${pnH('Ajustes')}${fat.join('')}<p class="small muted">Base: ${am.casa || 0} jogos do ${esc(j.casa)} e ${am.fora || 0} do ${esc(j.fora)} (${am.liga || 0} jogos da liga). Os jogos recentes contam mais.</p></div>
   ${['can', 'rem', 'bal', 'gol', 'ama', 'fal'].map(k => `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k].n}${ondeTag(k)}<span class="muted small" style="margin-left:auto">esperados ${E[k] ? num(E[k][0] + E[k][1], 1) : '—'}</span></div>${linhas(j, k)}</div>${EQ_LINES[k] ? `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k + '_eq'].n.replace('uma equipa', 'cada equipa')}${ondeTag(k)}<span class="muted small" style="margin-left:auto">${E[k] ? `${num(E[k][0], 1)} – ${num(E[k][1], 1)}` : ''}</span></div>${linhasEq(j, k)}</div>` : ''}`).join('')}
@@ -846,6 +869,7 @@ function viewMais() {
     <div class="tile" onclick="openMeu()">${ic('star')}<b>O meu boletim</b></div>
     <div class="tile" onclick="openHow()">${ic('info')}<b>Como funciona</b></div>
     <div class="tile" onclick="openMemoria()">${ic('chart')}<b>Memória do telemóvel</b></div>
+    <div class="tile" onclick="openCerebro()">🧠<b>O que a Ada aprendeu</b></div>
     <div class="tile" onclick="openEstudo()">${ic('chart')}<b>O estudo às cegas</b></div>
     <div class="tile" onclick="openRobo()">${ic('whistle')}<b>Robô e ligas</b></div>
     <div class="tile" onclick="doInstall()">${ic('phone')}<b>Instalar app</b></div>

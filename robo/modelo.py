@@ -17,11 +17,13 @@ from datetime import datetime
 
 KEYS = ['gol', 'can', 'ama', 'rem', 'bal', 'fal']
 NOMES = {'gol': 'golos', 'can': 'cantos', 'ama': 'cartões amarelos', 'rem': 'remates', 'bal': 'remates à baliza', 'fal': 'faltas'}
-LINES = {'gol': [0.5, 1.5, 2.5, 3.5, 4.5], 'can': [6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5], 'ama': [1.5, 2.5, 3.5, 4.5, 5.5, 6.5],
-         'rem': [18.5, 20.5, 22.5, 24.5, 26.5, 28.5], 'bal': [5.5, 6.5, 7.5, 8.5, 9.5, 10.5], 'fal': [18.5, 20.5, 22.5, 24.5, 26.5, 28.5]}
+# 13/12/2026: cantos e remates com todas as linhas de meio em meio, como nas casas (a Betano mostra 23,5 / 24,5 / 25,5…)
+def _r(a, b): return [x + 0.5 for x in range(a, b + 1)]
+LINES = {'gol': [0.5, 1.5, 2.5, 3.5, 4.5], 'can': _r(5, 14), 'ama': [1.5, 2.5, 3.5, 4.5, 5.5, 6.5],
+         'rem': _r(15, 32), 'bal': _r(3, 13), 'fal': [18.5, 20.5, 22.5, 24.5, 26.5, 28.5]}
 # linhas de cada equipa (cantos, remates e remates à baliza de uma só equipa)
 EQ_KEYS = ['can', 'rem', 'bal']
-EQ_LINES = {'can': [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5], 'rem': [6.5, 8.5, 10.5, 12.5, 14.5, 16.5], 'bal': [1.5, 2.5, 3.5, 4.5, 5.5, 6.5]}
+EQ_LINES = {'can': _r(0, 10), 'rem': _r(3, 24), 'bal': _r(0, 9)}
 EUROPA = {'uefa.champions', 'uefa.europa', 'uefa.europa.conf'}
 HALF = 250.0      # dias: meia-vida do peso de um jogo
 PRIOR = 20.0      # jogos «fictícios» na média da liga

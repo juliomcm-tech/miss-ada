@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import concurrent.futures as cf
 import json
+import math
 import os
 import sys
 from collections import Counter, defaultdict
@@ -66,6 +67,91 @@ def migrar_modelo(agg: dict) -> bool:
     return True
 
 
+# ---------- 🧠 cérebro «fugir»: a Ada aprende sozinha onde falha mais do que promete ----------
+# Uma «zona» é liga × mercado × lado (ex.: «Liga Portugal · cantos do jogo · menos»), e também o mesmo mercado e lado em
+# todas as ligas juntas. Em cada jogo conferido conta, por zona, a linha mais apertada que ela dava com 75% ou mais (uma por
+# jogo, para não contar a mesma coisa várias vezes). Quando uma zona tem 30+ jogos e acerta 5+ pontos abaixo do que
+# prometia, e isso já não se explica por sorte, fica «a fugir»: sai dos destaques e do boletim e aparece como aviso.
+ZONA_P = 0.75
+ZONA_MIN = 30
+ZONA_DESVIO = 0.05
+ZONA_Z = -1.65
+ZONA_GRUPOS = ('gol', 'can', 'rem', 'bal', 'can_eq', 'rem_eq', 'bal_eq', 'btts')
+
+
+def zona_de(liga: str, k: str, lado: str) -> tuple[str, str]:
+    return f'{liga}|{grupo(k)}|{lado}', f'todas|{grupo(k)}|{lado}'
+
+
+def zonas_do_jogo(pr: dict) -> dict:
+    """Por zona (sem liga), a linha mais apertada com 75%+ neste jogo: {(grupo, lado, equipa): (k, p_prometida)}."""
+    out = {}
+    for k, p in pr.items():
+        g = grupo(k)
+        if g not in ZONA_GRUPOS:
+            continue
+        eq = 'c' if '_c>' in k else 'f' if '_f>' in k else ''
+        for lado, q in (('mais', p), ('menos', 1 - p)):
+            if q >= ZONA_P:
+                chave = (g, lado, eq)
+                if chave not in out or q < out[chave][1]:
+                    out[chave] = (k, q)
+    return out
+
+
+def limpar_fugir(fug: list) -> list:
+    """Um aviso por zona (o mais forte), no máximo 4."""
+    melhor = {}
+    for f in fug:
+        if f['zona'] not in melhor or f['p'] > melhor[f['zona']]['p']:
+            melhor[f['zona']] = f
+    return sorted(melhor.values(), key=lambda f: -f['p'])[:4]
+
+
+def zonas_fracas(agg: dict) -> dict:
+    out = {}
+    for z, (n, h, sp) in (agg.get('zonas') or {}).items():
+        if n < ZONA_MIN:
+            continue
+        pm = sp / n
+        dz = (h - sp) / math.sqrt(max(1e-9, n * pm * (1 - pm)))
+        if (h - sp) / n <= -ZONA_DESVIO and dz <= ZONA_Z:
+            out[z] = {'n': n, 'prometia': round(pm, 3), 'acertou': round(h / n, 3)}
+    return out
+
+
+def a_fugir(liga: str, k: str, lado: str, fracas: dict) -> dict | None:
+    for z in zona_de(liga, k, lado):
+        if z in fracas:
+            return {'zona': z, **fracas[z]}
+    return None
+
+
+def pr_compacto(pr: dict) -> dict:
+    """Para a app: linhas praticamente certas (abaixo de 2% ou acima de 98%) ficam de fora; 3 casas decimais."""
+    return {k: round(v, 3) for k, v in pr.items() if '>' not in k or 0.02 <= v <= 0.98}
+
+
+def semear(agg: dict, pasta: Path | None = None) -> bool:
+    """Uma só vez por modelo: a autocorreção do modelo novo arranca com o que o estudo às cegas já mostrou
+    (Portugal + Inglaterra, cada escalão limitado a 300 previsões, para os jogos novos continuarem a mandar)."""
+    if agg.get('semente') == M.MODELO_V:
+        return False
+    f = (pasta or Path(__file__).parent) / f'semente_v{M.MODELO_V}.json'
+    if not f.exists():
+        return False
+    S = json.loads(f.read_text(encoding='utf-8'))
+    if S.get('modelo_v') != M.MODELO_V:
+        return False
+    cb = agg.setdefault('cal_bruto', {})
+    for g, bins in S['cal_bruto'].items():
+        cur = cb.setdefault(g, [[0, 0, 0.0] for _ in range(10)])
+        for i, (n, h, sp) in enumerate(bins):
+            cur[i][0] += n; cur[i][1] += h; cur[i][2] = round(cur[i][2] + sp, 4)
+    agg['semente'] = M.MODELO_V
+    return True
+
+
 def correcao(agg: dict) -> dict:
     """Desvio a somar em cada escalão, aprendido com as previsões BRUTAS já conferidas."""
     out = {}
@@ -83,7 +169,8 @@ def corrigir(pr: dict, corr: dict) -> dict:
         if C:
             p = min(0.99, max(0.01, p + C[min(9, int(p * 10))]))
         out[k] = round(p, 4)
-    for m, Ls in M.LINES.items():          # as linhas continuam por ordem (mais de 9,5 nunca acima de mais de 8,5)
+    todas = list(M.LINES.items()) + [(f'{b}_{l}', Ls) for b, Ls in M.EQ_LINES.items() for l in ('c', 'f')]
+    for m, Ls in todas:                    # as linhas continuam por ordem (mais de 9,5 nunca acima de mais de 8,5)
         topo = 1.0
         for L in Ls:
             key = f'{m}>{L}'
@@ -133,7 +220,7 @@ def grupo(k: str) -> str:
     return b.split('_')[0] + '_eq' if b[-2:] in ('_c', '_f') else b
 
 
-def destaques(pr: dict, casa: str = '', fora: str = '') -> list[dict]:
+def destaques(pr: dict, casa: str = '', fora: str = '', liga: str = '', fracas: dict | None = None, fugir: list | None = None) -> list[dict]:
     """Por mercado, a linha mais «apertada» que ainda tem 80%+ (mais de ou menos de); depois, um por família
     que se possa apostar em Portugal (cantos, remates, golos), o mais seguro de cada uma."""
     cand_m = []
@@ -149,6 +236,16 @@ def destaques(pr: dict, casa: str = '', fora: str = '') -> list[dict]:
                 cand.append({'k': f'{m}>{L}', 'lado': 'mais', 'm': m, 'L': L, 'p': p})
             if 1 - p >= DEST_MIN:
                 cand.append({'k': f'{m}>{L}', 'lado': 'menos', 'm': m, 'L': L, 'p': round(1 - p, 4)})
+        if fracas:
+            ok = []
+            for c in cand:
+                f = a_fugir(liga, c['k'], c['lado'], fracas)
+                if f:
+                    if fugir is not None:
+                        fugir.append({**c, **f})
+                else:
+                    ok.append(c)
+            cand = ok
         if cand:
             cand_m.append(min(cand, key=lambda c: c['p']))
     b = pr.get('btts')
@@ -246,6 +343,8 @@ def main(pasta: str = 'dados') -> dict:
     migrar_modelo(agg)
     agora = F.agora()
     log = []
+    if semear(agg):
+        log.append(f'autocorreção do modelo v{M.MODELO_V}: arrancou com o estudo às cegas')
 
     # 1) história: meses por liga (os meses já fechados não se repetem)
     pedir = []
@@ -289,6 +388,7 @@ def main(pasta: str = 'dados') -> dict:
     # 3) previsões dos próximos jogos (congeladas no apito)
     ada = M.Ada([para_modelo(g) for g in hist.values()])
     corr = correcao(agg)
+    fracas = zonas_fracas(agg)
     jogos = []
     vistos = set()
     for e in sorted(proximos, key=lambda e: e['data']):
@@ -305,7 +405,7 @@ def main(pasta: str = 'dados') -> dict:
             pr0 = p['pr']
             p['pr'] = corrigir(pr0, corr)
             item = {**{k: e[k] for k in ('id', 'liga', 'data', 'casa', 'fora', 'lc', 'lf')}, **p, 'pr0': pr0, 'corrigido': p['pr'] != pr0,
-                    'dest': destaques(p['pr'], e['casa'], e['fora']), 'feito_em': agora.isoformat(timespec='minutes'), 'mv': M.MODELO_V}
+                    'dest': destaques(p['pr'], e['casa'], e['fora'], e['liga'], fracas, fug := []), 'fugir': limpar_fugir(fug), 'feito_em': agora.isoformat(timespec='minutes'), 'mv': M.MODELO_V}
             item.pop('forca', None)
             if velho.get('onze'):
                 item['onze'] = velho['onze']
@@ -364,6 +464,15 @@ def main(pasta: str = 'dados') -> dict:
                 b = min(9, int(p * 10))
                 a = agg.setdefault(nome, {}).setdefault(grupo(k), [[0, 0, 0.0] for _ in range(10)])
                 a[b][0] += 1; a[b][1] += int(y); a[b][2] = round(a[b][2] + p, 4)
+        if pv.get('mv', 1) == M.MODELO_V:           # 🧠 zonas: o que ela prometia com 75%+ e o que aconteceu
+            for (g_, lado, _eq), (k, q) in zonas_do_jogo(pv['pr']).items():
+                y = res.get(k)
+                if y is None:
+                    continue
+                ok = y if lado == 'mais' else not y
+                for z in zona_de(pv['liga'], k, lado):
+                    a = agg.setdefault('zonas', {}).setdefault(z, [0, 0, 0.0])
+                    a[0] += 1; a[1] += int(ok); a[2] = round(a[2] + q, 4)
         dres = []
         for d in pv.get('dest', []):
             y = res.get(d['k'])
@@ -419,6 +528,7 @@ def main(pasta: str = 'dados') -> dict:
     for dia in [d for d, b in bols.items() if not b.get('res') and F.utc(max(s['data'] for s in b['sel'])) < agora - timedelta(days=5)]:
         bols.pop(dia)
     bols = dict(sorted(bols.items())[-120:])
+    agg['fracas'] = zonas_fracas(agg)            # 🧠 zonas onde ela falha mais do que promete (a fugir)
     agg['correcao'] = {g: {'n': sum(b[0] for b in (agg.get('cal_bruto') or {}).get(g, [])), 'max': round(max(abs(x) for x in d), 3)} for g, d in correcao(agg).items()}
 
     # 5b) notificações (só com o segredo ADA_VAPID_PRIVATE)
@@ -432,7 +542,7 @@ def main(pasta: str = 'dados') -> dict:
     pub = {
         'atualizado': agora.isoformat(timespec='minutes'),
         'ligas': {k: {'nome': v, 'bandeira': F.BANDEIRA.get(k.split('.')[0], '')} for k, v in F.LIGAS.items()},
-        'jogos': [{k: v for k, v in j.items() if k != 'pr0'} for j in sorted(jogos, key=lambda j: j['data'])],
+        'jogos': [{**{k: v for k, v in j.items() if k != 'pr0'}, 'pr': pr_compacto(j.get('pr') or {})} for j in sorted(jogos, key=lambda j: j['data'])],
         'estatisticas': agg,
         'recentes': recentes[:60],
         'boletins': [bols[d] for d in sorted(bols, reverse=True)[:30]],

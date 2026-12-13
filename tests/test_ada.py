@@ -85,7 +85,7 @@ class Modelo(unittest.TestCase):
 
 class Destaques(unittest.TestCase):
     def test_linha_apertada(self):
-        pr = {f'can>{L}': p for L, p in zip(M.LINES['can'], [0.95, 0.9, 0.83, 0.7, 0.5, 0.3, 0.15])}
+        pr = {f'can>{L}': p for L, p in zip([6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5], [0.95, 0.9, 0.83, 0.7, 0.5, 0.3, 0.15])}
         d = A.destaques(pr)
         mais = [x for x in d if x['m'] == 'can']
         self.assertEqual(len(mais), 1)
@@ -101,11 +101,11 @@ class Autocorrecao(unittest.TestCase):
         B[8] = [300, 210, 255.0]            # disse ~85%, aconteceu 70%
         corr = A.correcao({'cal_bruto': {'can': B}})
         self.assertLess(corr['can'][8], -0.08)
-        pr = {f'can>{L}': p for L, p in zip(M.LINES['can'], [0.95, 0.9, 0.85, 0.7, 0.5, 0.3, 0.15])}
+        pr = {f'can>{L}': p for L, p in zip([6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5], [0.95, 0.9, 0.85, 0.7, 0.5, 0.3, 0.15])}
         c = A.corrigir(pr, corr)
         self.assertLess(c['can>8.5'], 0.85)
         self.assertEqual(c['can>10.5'], 0.5)                     # escalões sem desvio ficam iguais
-        ps = [c[f'can>{L}'] for L in M.LINES['can']]
+        ps = [c[f'can>{L}'] for L in M.LINES['can'] if f'can>{L}' in c]
         self.assertEqual(ps, sorted(ps, reverse=True))           # a ordem das linhas mantém-se
 
     def test_sem_dados_nao_mexe(self):
@@ -306,6 +306,50 @@ class ModeloV2(unittest.TestCase):
         self.assertEqual(agg['modelo_v'], M.MODELO_V)
         self.assertFalse(A.migrar_modelo(agg))                                      # só uma vez
         self.assertNotIn('can_eq', A.correcao(agg))
+
+
+class CerebroFugir(unittest.TestCase):
+    def test_uma_linha_por_zona_e_jogo(self):
+        pr = {'can>7.5': 0.9, 'can>8.5': 0.8, 'can>9.5': 0.6, 'can>12.5': 0.2, 'can>13.5': 0.1, 'can_c>3.5': 0.85, 'ama>2.5': 0.95}
+        z = A.zonas_do_jogo(pr)
+        self.assertEqual(z[('can', 'mais', '')], ('can>8.5', 0.8))          # a mais apertada com 75%+
+        self.assertEqual(z[('can', 'menos', '')][0], 'can>12.5')             # menos de 12,5 (80%)
+        self.assertIn(('can_eq', 'mais', 'c'), z)
+        self.assertFalse(any(k[0] == 'ama' for k in z))                      # cartões não contam (não há nas casas)
+
+    def test_so_fica_fraca_com_prova(self):
+        agg = {'zonas': {'por.1|can|menos': [40, 28, 34.0],     # prometia 85%, acertou 70% em 40 → fraca
+                         'eng.1|can|menos': [10, 5, 8.5],       # poucos jogos → ainda não julga
+                         'todas|rem|mais': [200, 172, 170.0],   # acerta o que promete
+                         'esp.1|gol|mais': [40, 33, 34.4]}}     # 82,5% vs 86% → pouco e pode ser sorte
+        f = A.zonas_fracas(agg)
+        self.assertEqual(list(f), ['por.1|can|menos'])
+        self.assertEqual(f['por.1|can|menos']['acertou'], 0.7)
+
+    def test_destaques_fogem_das_zonas_fracas(self):
+        pr = {'can>12.5': 0.12, 'can>11.5': 0.18, 'rem>20.5': 0.9, 'gol>1.5': 0.85}
+        fracas = {'por.1|can|menos': {'n': 40, 'prometia': 0.85, 'acertou': 0.7}}
+        fug = []
+        d = A.destaques(pr, 'A', 'B', 'por.1', fracas, fug)
+        self.assertNotIn('can', [x['fam'] for x in d])                      # o «menos» dos cantos saiu
+        self.assertEqual([x['fam'] for x in d], ['rem', 'gol'])
+        self.assertTrue(fug and fug[0]['zona'] == 'por.1|can|menos')
+        d2 = A.destaques(pr, 'A', 'B', 'eng.1', fracas, [])                  # noutra liga continua
+        self.assertIn('can', [x['fam'] for x in d2])
+        self.assertEqual(len(A.limpar_fugir(fug + fug)), 1)
+
+
+class Semente(unittest.TestCase):
+    def test_semente_so_uma_vez(self):
+        import json as _j
+        with tempfile.TemporaryDirectory() as d:
+            sem = {'modelo_v': M.MODELO_V, 'cal_bruto': {'can': [[0, 0, 0.0]] * 9 + [[300, 240, 270.0]]}}
+            (Path(d) / f'semente_v{M.MODELO_V}.json').write_text(_j.dumps(sem))
+            agg = {'cal_bruto': {'can': [[0, 0, 0.0]] * 9 + [[10, 9, 9.2]]}}
+            self.assertTrue(A.semear(agg, Path(d)))
+            self.assertEqual(agg['cal_bruto']['can'][9], [310, 249, 279.2])
+            self.assertFalse(A.semear(agg, Path(d)))                       # não volta a somar
+            self.assertLess(A.correcao(agg)['can'][9], 0)                     # 90% prometidos, ~80% → puxa para baixo
 
 
 if __name__ == '__main__':
