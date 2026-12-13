@@ -130,11 +130,13 @@ class Prioridade(unittest.TestCase):
         b = A.montar_boletim([it])
         self.assertEqual(b['sel'][0]['m'], 'can_c')
         self.assertIsNone(A.montar_boletim([{**it, 'europa': True}]))   # europeus fora do boletim
+        so_cartoes = {**it, 'dest': [it['dest'][0]]}
+        self.assertIsNone(A.montar_boletim([so_cartoes]))                # só cartões → não entra no boletim
 
     def test_destaques_por_familia(self):
         pr = {'can_c>3.5': 0.86, 'can_c>4.5': 0.7, 'ama>2.5': 0.9, 'rem_f>8.5': 0.84, 'gol>1.5': 0.81}
         d = A.destaques(pr, 'Benfica', 'Arouca')
-        self.assertEqual([x['fam'] for x in d], ['can', 'rem', 'gol', 'ama'])
+        self.assertEqual([x['fam'] for x in d], ['can', 'rem', 'gol'])   # cartões: não há nas casas portuguesas
         self.assertEqual(d[0]['eq'], 'Benfica'); self.assertEqual(d[1]['eq'], 'Arouca')
         self.assertEqual(A.grupo('can_c>3.5'), 'can_eq'); self.assertEqual(A.grupo('gol_casa>0.5'), 'gol')
 

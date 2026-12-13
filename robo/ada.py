@@ -38,7 +38,11 @@ FAM_V2 = ('can', 'rem', 'bal', 'can_eq', 'rem_eq', 'bal_eq')   # famílias que m
 BOL_MIN_P = 0.82
 BOL_ALVO = 0.70
 BOL_MAX = 6
-BOL_FAM = ('can', 'rem', 'gol', 'ama')   # prioridade no boletim: cantos, remates, golos e só depois cartões
+# 13/12/2026: só entra no boletim e nos destaques o que se pode apostar nas casas portuguesas (vimos Betano, Betclic e
+# Solverde): cantos (todas), remates e remates à baliza (Betano) e golos (todas). Cartões e faltas não há em nenhuma →
+# continuam a ser calculados, guardados e autocorrigidos (estudo), mas só aparecem na ficha do jogo.
+APOSTAVEL = ('can', 'rem', 'gol')
+BOL_FAM = APOSTAVEL                      # prioridade no boletim: cantos, remates, golos
 try:
     from zoneinfo import ZoneInfo
     LISBOA = ZoneInfo('Europe/Lisbon')
@@ -131,7 +135,7 @@ def grupo(k: str) -> str:
 
 def destaques(pr: dict, casa: str = '', fora: str = '') -> list[dict]:
     """Por mercado, a linha mais «apertada» que ainda tem 80%+ (mais de ou menos de); depois, um por família
-    (cantos, remates, golos, cartões, faltas), o mais seguro de cada uma."""
+    que se possa apostar em Portugal (cantos, remates, golos), o mais seguro de cada uma."""
     cand_m = []
     for m, (lo, hi) in DEST_MERC.items():
         base = m.split('_')[0]
@@ -152,6 +156,8 @@ def destaques(pr: dict, casa: str = '', fora: str = '') -> list[dict]:
         cand_m.append({'k': 'btts', 'lado': 'mais' if b >= DEST_MIN else 'menos', 'm': 'btts', 'L': 0, 'p': b if b >= DEST_MIN else round(1 - b, 4)})
     out = []
     for fam, _ in FAMILIAS:
+        if fam not in APOSTAVEL:          # cartões e faltas: não há nas casas portuguesas
+            continue
         cs = [c for c in cand_m if FAM_DE[c['m']] == fam]
         if cs:
             c = max(cs, key=lambda x: x['p'])

@@ -246,7 +246,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
 </script>
 <script>
 'use strict';
-const APP_VER = '1.5.5';
+const APP_VER = '1.5.6';
 const DATA_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/miss-ada/dados/ada.json?t=${Date.now()}`;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -344,6 +344,12 @@ function logo(name, url, cls) {
   return `<div class="logo ${cls || ''}" style="background:linear-gradient(160deg,hsl(${h},55%,42%),hsl(${(h + 30) % 360},60%,26%))">${img}<b>${esc(ab)}</b></div>`;
 }
 
+/* ---------- onde se pode apostar (visto a 13/12/2026 na Betano, Betclic e Solverde) ----------
+   Cantos: as três (a Betano às vezes tira o «menos» por equipa). Remates e remates à baliza: só a Betano.
+   Golos: todas. Cartões e faltas: nenhuma → a Ada calcula e guarda (estudo), mas não entram nos destaques nem no boletim. */
+const ONDE = { can: 'Betano · Betclic · Solverde', rem: 'Betano', bal: 'Betano', gol: 'todas as casas', btts: 'todas as casas', ama: 'não há nas casas PT', fal: 'não há nas casas PT' };
+const ondeTxt = m => ONDE[String(m).split('_')[0]] || '';
+const ondeTag = k => ONDE[k] ? ` <span class="tg"${/não há/.test(ONDE[k]) ? ' style="opacity:.7"' : ''}>${ONDE[k]}</span>` : '';
 /* ---------- 🎟️ Betano ↗ (igual em todos os Misters) ----------
    Abre o jogo na Betano (endereço que o robô do Mister Pro guarda junto com as odds; só futebol das ligas dele)
    ou, se não houver, a página da Betano; e copia o nome do jogo para colar na pesquisa da app.
@@ -685,7 +691,7 @@ function bolPanel(b, ico) {
   if (!b) return `<div class="pn">${pnH(IC + ' Boletim seguro da Ada')}<p class="small muted">Hoje não há seleções suficientemente seguras (82% ou mais cada uma, juntas acima de 70%). Melhor não forçar.</p></div>`;
   const comecou = b.sel.some(s => Date.parse(s.data) <= Date.now());
   return `<div class="pn hl">${pnH(IC + ' Boletim seguro da Ada', `${esc(dayName(b.dia))} · ${comecou ? 'congelado' : 'até ao 1.º apito'}`)}
-    ${b.sel.map(s => `<div class="why" style="cursor:pointer;align-items:center" onclick="openJogo('${s.id}')"><span>${MERC[s.m].e} ${esc(destTxt(s))}<br><span class="small muted">${esc(s.casa)} – ${esc(s.fora)} · ${hh(s.data)}</span></span><span class="col"><b>${pct(s.p)}</b><span class="small muted">justa ${fmtOdd(justa(s.p))}</span>${comecou ? '' : `<span class="row">${btnBetano(s)}${btnAdd(s.id, s.k, s.lado)}</span>`}</span></div>`).join('')}
+    ${b.sel.map(s => `<div class="why" style="cursor:pointer;align-items:center" onclick="openJogo('${s.id}')"><span>${MERC[s.m].e} ${esc(destTxt(s))}<br><span class="small muted">${esc(s.casa)} – ${esc(s.fora)} · ${hh(s.data)} · ${ondeTxt(s.m)}</span></span><span class="col"><b>${pct(s.p)}</b><span class="small muted">justa ${fmtOdd(justa(s.p))}</span>${comecou ? '' : `<span class="row">${btnBetano(s)}${btnAdd(s.id, s.k, s.lado)}</span>`}</span></div>`).join('')}
     <div class="why"><span><b>Tudo certo</b> (${b.sel.length} seleç${b.sel.length > 1 ? 'ões' : 'ão'})</span><b style="color:var(--red2)">${pct(b.p)}</b></div>
     <div class="row w" style="margin-top:8px">${comecou ? '' : `<button class="btn fill" style="flex:1 1 100%" onclick="usarBoletim('${b.dia}')">🧾 Usar como o meu boletim</button>`}<button class="btn" style="flex:1" onclick="copiarBoletim('${b.dia}')">📋 Copiar</button><button class="btn" style="flex:1" onclick="partilharImg('ada','${b.dia}')">📤 Imagem</button></div>
     <p class="small muted">Uma seleção por jogo, cada uma com 82% ou mais, juntas acima de 70%. Prioridade: cantos, depois remates, golos e só no fim cartões. Em cada 10 boletins assim, uns 3 falham.</p>
@@ -766,7 +772,7 @@ function openJogo(id) {
   ${(j.dest || []).length ? `<div class="pn">${pnH(ic('star') + ' Mais prováveis', 'toca no + para o teu boletim')}${j.dest.map(d => `<div class="why" style="align-items:center"><span>${MERC[d.m].e} ${esc(destTxt(d))}<br>${oddVeredicto(d.p, ODDS[legKey({ gid: j.id, k: d.k, lado: d.lado })])}</span><span class="col"><b>${pct(d.p)}</b><span class="row">${Date.parse(j.data) > Date.now() ? oddInput(legKey({ gid: j.id, k: d.k, lado: d.lado })) + btnAdd(j.id, d.k, d.lado) : ''}</span></span></div>`).join('')}</div>` : ''}
   ${onzePanel(j)}
   <div class="pn">${pnH('Ajustes')}${fat.join('')}<p class="small muted">Base: ${am.casa || 0} jogos do ${esc(j.casa)} e ${am.fora || 0} do ${esc(j.fora)} (${am.liga || 0} jogos da liga). Os jogos recentes contam mais.</p></div>
-  ${['can', 'rem', 'bal', 'gol', 'ama', 'fal'].map(k => `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k].n}${k === 'ama' ? ' <span class="tg">não há na Betano</span>' : ''}<span class="muted small" style="margin-left:auto">esperados ${E[k] ? num(E[k][0] + E[k][1], 1) : '—'}</span></div>${linhas(j, k)}</div>${EQ_LINES[k] ? `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k + '_eq'].n.replace('uma equipa', 'cada equipa')}<span class="muted small" style="margin-left:auto">${E[k] ? `${num(E[k][0], 1)} – ${num(E[k][1], 1)}` : ''}</span></div>${linhasEq(j, k)}</div>` : ''}`).join('')}
+  ${['can', 'rem', 'bal', 'gol', 'ama', 'fal'].map(k => `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k].n}${ondeTag(k)}<span class="muted small" style="margin-left:auto">esperados ${E[k] ? num(E[k][0] + E[k][1], 1) : '—'}</span></div>${linhas(j, k)}</div>${EQ_LINES[k] ? `<div class="pn"><div class="mk">${MERC[k].e} ${MERC[k + '_eq'].n.replace('uma equipa', 'cada equipa')}${ondeTag(k)}<span class="muted small" style="margin-left:auto">${E[k] ? `${num(E[k][0], 1)} – ${num(E[k][1], 1)}` : ''}</span></div>${linhasEq(j, k)}</div>` : ''}`).join('')}
   <div class="pn">${pnH('Golos de cada equipa')}<div class="why"><span>${esc(j.casa)} marca</span><b>${pct(pr['gol_casa>0.5'])}</b></div><div class="why"><span>${esc(j.fora)} marca</span><b>${pct(pr['gol_fora>0.5'])}</b></div></div>
   <p class="small muted" style="text-align:center">Previsão feita ${j.feito_em ? ago(j.feito_em) : ''} e congelada no apito para ser conferida depois.</p>`);
 }
@@ -833,7 +839,7 @@ function viewMais() {
 function openHow() {
   openSheet('Como funciona', `<div class="pn"><b>1. A força de cada equipa.</b> Para golos, cantos, amarelos, remates, remates à baliza e faltas, a Ada vê quanto cada equipa faz e sofre em relação à média da liga. Os jogos recentes contam mais; com poucos jogos, puxa para a média.</div>
   <div class="pn"><b>2. O jogo.</b> Junta o ataque de uma com a defesa da outra e calcula quantos se esperam. Daí sai a percentagem de cada linha (mais ou menos de 8,5 cantos, por exemplo).</div>
-  <div class="pn"><b>Cantos e remates primeiro.</b> Na Betano (Portugal) há mercados de cantos e de remates, totais e de cada equipa, mas não de cartões. Por isso os destaques e o boletim seguro dão prioridade aos cantos, depois aos remates e golos; os cartões ficam em 4.º lugar, só para informação.</div>
+  <div class="pn"><b>Só o que se pode apostar.</b> Vimos a Betano, a Betclic e a Solverde: há cantos nas três (a Betclic é a que paga melhor e tem sempre o «menos» de cada equipa; a Betano às vezes tira-o), remates e remates à baliza só na Betano, golos em todas. Cartões e faltas não há em nenhuma. Por isso os destaques e o boletim seguro usam só cantos, remates e golos; os cartões continuam calculados e guardados na ficha de cada jogo, para estudo.</div>
   <div class="pn"><b>Competições europeias.</b> Liga dos Campeões, Liga Europa e Conferência entram com a força de cada equipa medida em todos os jogos dela. É menos preciso (equipas de ligas diferentes) e por isso estes jogos não entram no boletim seguro.</div>
   <div class="pn"><b>3. Árbitro.</b> Quando se sabe quem apita, os cartões e as faltas ajustam-se ao que esse árbitro costuma mostrar. Hoje só há árbitro antes do jogo em Inglaterra e na Escócia; nas outras ligas a ficha diz «ainda não se sabe».</div>
   <div class="pn"><b>4. Dérbis.</b> Nos dérbis e clássicos há mais cartões e mais vermelhos (em Portugal, quase o dobro dos vermelhos). A Ada aprende quanto com os dérbis passados.</div>
