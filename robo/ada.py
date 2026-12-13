@@ -80,8 +80,19 @@ ZONA_Z = -1.65
 ZONA_GRUPOS = ('gol', 'can', 'rem', 'bal', 'can_eq', 'rem_eq', 'bal_eq', 'btts', 'v2_eq')
 
 
-def zona_de(liga: str, k: str, lado: str) -> tuple[str, str]:
-    return f'{liga}|{grupo(k)}|{lado}', f'todas|{grupo(k)}|{lado}'
+def tipo_jogo(pr: dict, derbi=None) -> str | None:
+    """Tipo de jogo, para o cérebro «fugir» (13/12/2026): dérbi, favorito claro (vitória 60%+) ou equilibrado."""
+    if derbi:
+        return 'derbi'
+    v = max(pr.get('vit_c') or 0, pr.get('vit_f') or 0)
+    if not v:
+        return None                       # previsões antigas, sem vitória calculada
+    return 'claro' if v >= 0.60 else 'equilibrado'
+
+
+def zona_de(liga: str, k: str, lado: str, tipo: str | None = None) -> tuple[str, ...]:
+    z = (f'{liga}|{grupo(k)}|{lado}', f'todas|{grupo(k)}|{lado}')
+    return z + (f'tipo:{tipo}|{grupo(k)}|{lado}',) if tipo else z
 
 
 def zonas_do_jogo(pr: dict) -> dict:
@@ -122,8 +133,8 @@ def zonas_fracas(agg: dict) -> dict:
     return out
 
 
-def a_fugir(liga: str, k: str, lado: str, fracas: dict) -> dict | None:
-    for z in zona_de(liga, k, lado):
+def a_fugir(liga: str, k: str, lado: str, fracas: dict, tipo: str | None = None) -> dict | None:
+    for z in zona_de(liga, k, lado, tipo):
         if z in fracas:
             return {'zona': z, **fracas[z]}
     return None
@@ -222,7 +233,7 @@ def grupo(k: str) -> str:
     return b.split('_')[0] + '_eq' if b[-2:] in ('_c', '_f') else b
 
 
-def destaques(pr: dict, casa: str = '', fora: str = '', liga: str = '', fracas: dict | None = None, fugir: list | None = None) -> list[dict]:
+def destaques(pr: dict, casa: str = '', fora: str = '', liga: str = '', fracas: dict | None = None, fugir: list | None = None, tipo: str | None = None) -> list[dict]:
     """Por mercado, a linha mais «apertada» que ainda tem 80%+ (mais de ou menos de); depois, um por família
     que se possa apostar em Portugal (cantos, remates, golos), o mais seguro de cada uma."""
     cand_m = []
@@ -241,7 +252,7 @@ def destaques(pr: dict, casa: str = '', fora: str = '', liga: str = '', fracas: 
         if fracas:
             ok = []
             for c in cand:
-                f = a_fugir(liga, c['k'], c['lado'], fracas)
+                f = a_fugir(liga, c['k'], c['lado'], fracas, tipo)
                 if f:
                     if fugir is not None:
                         fugir.append({**c, **f})
@@ -254,7 +265,7 @@ def destaques(pr: dict, casa: str = '', fora: str = '', liga: str = '', fracas: 
         p2 = pr.get(m)
         if p2 is not None and p2 >= DEST_MIN:
             c = {'k': m, 'lado': 'mais', 'm': m, 'L': 0, 'p': p2}
-            f = a_fugir(liga, m, 'mais', fracas) if fracas else None
+            f = a_fugir(liga, m, 'mais', fracas, tipo) if fracas else None
             if f:
                 if fugir is not None:
                     fugir.append({**c, **f})
@@ -417,7 +428,7 @@ def main(pasta: str = 'dados') -> dict:
             pr0 = p['pr']
             p['pr'] = corrigir(pr0, corr)
             item = {**{k: e[k] for k in ('id', 'liga', 'data', 'casa', 'fora', 'lc', 'lf')}, **p, 'pr0': pr0, 'corrigido': p['pr'] != pr0,
-                    'dest': destaques(p['pr'], e['casa'], e['fora'], e['liga'], fracas, fug := []), 'fugir': limpar_fugir(fug), 'feito_em': agora.isoformat(timespec='minutes'), 'mv': M.MODELO_V}
+                    'dest': destaques(p['pr'], e['casa'], e['fora'], e['liga'], fracas, fug := [], tipo_jogo(p['pr'], p.get('derbi'))), 'fugir': limpar_fugir(fug), 'feito_em': agora.isoformat(timespec='minutes'), 'mv': M.MODELO_V}
             item.pop('forca', None)
             if velho.get('onze'):
                 item['onze'] = velho['onze']
@@ -482,7 +493,7 @@ def main(pasta: str = 'dados') -> dict:
                 if y is None:
                     continue
                 ok = y if lado == 'mais' else not y
-                for z in zona_de(pv['liga'], k, lado):
+                for z in zona_de(pv['liga'], k, lado, tipo_jogo(pv['pr'], pv.get('derbi'))):
                     a = agg.setdefault('zonas', {}).setdefault(z, [0, 0, 0.0])
                     a[0] += 1; a[1] += int(ok); a[2] = round(a[2] + q, 4)
         dres = []

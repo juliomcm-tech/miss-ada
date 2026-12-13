@@ -381,5 +381,23 @@ class MaisDois(unittest.TestCase):
         self.assertEqual(F.minuto("45'+2'"), 47); self.assertEqual(F.minuto("67'"), 67)
 
 
+class TipoDeJogo(unittest.TestCase):
+    def test_tipos(self):
+        self.assertEqual(A.tipo_jogo({'vit_c': 0.7, 'vit_f': 0.1}), 'claro')
+        self.assertEqual(A.tipo_jogo({'vit_c': 0.4, 'vit_f': 0.3}), 'equilibrado')
+        self.assertEqual(A.tipo_jogo({'vit_c': 0.7}, {'ama': 1.2}), 'derbi')
+        self.assertIsNone(A.tipo_jogo({}))
+        self.assertEqual(A.zona_de('por.1', 'can>9.5', 'menos', 'equilibrado')[-1], 'tipo:equilibrado|can|menos')
+
+    def test_foge_por_tipo_em_todas_as_ligas(self):
+        fracas = {'tipo:equilibrado|can|menos': {'n': 50, 'prometia': 0.85, 'acertou': 0.72}}
+        pr = {'can>12.5': 0.12, 'rem>20.5': 0.9}
+        fug = []
+        d = A.destaques(pr, 'Benfica', 'Braga', 'eng.1', fracas, fug, 'equilibrado')
+        self.assertEqual([x['fam'] for x in d], ['rem'])
+        self.assertEqual(fug[0]['zona'], 'tipo:equilibrado|can|menos')
+        self.assertIn('can', [x['fam'] for x in A.destaques(pr, 'A', 'B', 'eng.1', fracas, [], 'claro')])   # noutro tipo de jogo não
+
+
 if __name__ == '__main__':
     unittest.main()
