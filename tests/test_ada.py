@@ -275,5 +275,36 @@ class Arbitros(unittest.TestCase):
         self.assertEqual(hist['1']['ref'], 'M Oliver')
 
 
+class ModeloV2(unittest.TestCase):
+    def test_cantos_remates_menos_encolhidos(self):
+        """v2: cantos/remates com PRIOR 5 → forte vs fraco mais afastados; golos e cartões iguais ao modelo antigo."""
+        H = [A.para_modelo(g) for g in historia()]
+        d0 = datetime(2026, 12, 2, tzinfo=timezone.utc)
+        novo = M.Ada(H).prever('por.1', 'Benfica', 'Casa Pia', d0, None)
+        guarda = dict(M.PRIOR_K)
+        try:
+            M.PRIOR_K.clear()
+            velho = M.Ada(H).prever('por.1', 'Benfica', 'Casa Pia', d0, None)
+        finally:
+            M.PRIOR_K.update(guarda)
+        for k in ('can', 'rem', 'bal'):   # cada força fica mais longe de 1 (menos puxada para a média), nunca do outro lado
+            for lado in ('casa', 'fora'):
+                for i in (0, 1):
+                    a, b = novo['forca'][k][lado][i], velho['forca'][k][lado][i]
+                    self.assertGreaterEqual(abs(a - 1) + 1e-3, abs(b - 1), (k, lado, i))
+                    self.assertTrue((a - 1) * (b - 1) >= -1e-6, (k, lado, i))
+        for k in ('gol', 'ama', 'fal'):
+            self.assertEqual([round(x, 9) for x in novo['esp'][k]], [round(x, 9) for x in velho['esp'][k]], k)
+
+    def test_autocorrecao_recomeca_so_nas_familias_novas(self):
+        agg = {'cal_bruto': {'gol': [[50, 30, 28.0]] * 10, 'can_eq': [[60, 40, 35.0]] * 10, 'rem': [[70, 30, 33.0]] * 10, 'ama': [[45, 20, 22.0]] * 10}}
+        self.assertTrue(A.migrar_modelo(agg))
+        self.assertEqual(sorted(agg['cal_bruto']), ['ama', 'gol'])                 # golos e cartões continuam
+        self.assertEqual(sorted(agg['cal_bruto_antigo']['1']), ['can_eq', 'rem'])  # o resto fica guardado
+        self.assertEqual(agg['modelo_v'], M.MODELO_V)
+        self.assertFalse(A.migrar_modelo(agg))                                      # só uma vez
+        self.assertNotIn('can_eq', A.correcao(agg))
+
+
 if __name__ == '__main__':
     unittest.main()

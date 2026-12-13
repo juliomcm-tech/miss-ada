@@ -25,6 +25,11 @@ EQ_LINES = {'can': [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5], 'rem': [6.5, 8.5, 10.5, 
 EUROPA = {'uefa.champions', 'uefa.europa', 'uefa.europa.conf'}
 HALF = 250.0      # dias: meia-vida do peso de um jogo
 PRIOR = 20.0      # jogos «fictícios» na média da liga
+# v2 (13/12/2026): cantos e remates com menos «puxar para a média». Com 20, a Ada encolhia as diferenças entre
+# fortes e fracos (equipas fracas: previa 8,9 remates, saíam 7,6; fortes: 15,1 → 16,5). Testado às cegas com
+# ~20 mil jogos-equipa (Portugal e Inglaterra): com 5 o erro desce por equipa e nos totais. Golos e cartões ficam a 20.
+PRIOR_K = {'can': 5.0, 'rem': 5.0, 'bal': 5.0}
+MODELO_V = 2
 JANELA = 800      # dias de história usados
 MIN_JOGOS = 120   # jogos da liga precisos para prever
 
@@ -160,13 +165,13 @@ class Ada:
                         if g['liga'] not in EUROPA:
                             ra, rd = 1 + 0.6 * (ra - 1), 1 + 0.6 * (rd - 1)
                         fa += w * ra; fd += w * rd; wa += w; n += 1
-                    return (fa + PRIOR) / (wa + PRIOR), (fd + PRIOR) / (wa + PRIOR), n
+                    return (fa + PRIOR_K.get(k, PRIOR)) / (wa + PRIOR_K.get(k, PRIOR)), (fd + PRIOR_K.get(k, PRIOR)) / (wa + PRIOR_K.get(k, PRIOR)), n
                 for w, g in zip(W, G):
                     if g['h'] == team:
                         fa += w * g['st'][k][0] / mh; fd += w * g['st'][k][1] / ma; wa += w; n += 1
                     elif g['a'] == team:
                         fa += w * g['st'][k][1] / ma; fd += w * g['st'][k][0] / mh; wa += w; n += 1
-                return (fa + PRIOR) / (wa + PRIOR), (fd + PRIOR) / (wa + PRIOR), n
+                return (fa + PRIOR_K.get(k, PRIOR)) / (wa + PRIOR_K.get(k, PRIOR)), (fd + PRIOR_K.get(k, PRIOR)) / (wa + PRIOR_K.get(k, PRIOR)), n
             ah, dh, nh = rate(casa)
             aa, da, na = rate(fora)
             esp[k] = [mh * ah * da, ma * aa * dh]

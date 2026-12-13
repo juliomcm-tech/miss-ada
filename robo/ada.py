@@ -33,6 +33,7 @@ GRUPOS = ['gol', 'can', 'ama', 'rem', 'bal', 'fal', 'btts', 'ver', 'pen']
 # se afasta do que ela disse, as previsões seguintes desse escalão são puxadas na direção certa (com travão)
 CORR_MIN = 40         # previsões conferidas num escalão antes de mexer
 CORR_K = 100          # travão: com 100 previsões conferidas corrige metade do desvio
+FAM_V2 = ('can', 'rem', 'bal', 'can_eq', 'rem_eq', 'bal_eq')   # famílias que mudaram no modelo v2
 # boletim seguro do dia: no máximo uma seleção por jogo, cada uma com 82%+, juntas acima de 70%
 BOL_MIN_P = 0.82
 BOL_ALVO = 0.70
@@ -47,6 +48,18 @@ except Exception:  # noqa: BLE001
 
 def dia_lx(iso: str) -> str:
     return F.utc(iso).astimezone(LISBOA).strftime('%Y-%m-%d')
+
+
+def migrar_modelo(agg: dict) -> bool:
+    """Modelo novo: a autocorreção das famílias que mudaram recomeça; o que tinha aprendido fica guardado."""
+    if agg.get('modelo_v', 1) == M.MODELO_V:
+        return False
+    cb = agg.get('cal_bruto') or {}
+    velho = {g: cb.pop(g) for g in FAM_V2 if g in cb}
+    if velho:
+        agg.setdefault('cal_bruto_antigo', {})[str(agg.get('modelo_v', 1))] = velho
+    agg['modelo_v'] = M.MODELO_V
+    return True
 
 
 def correcao(agg: dict) -> dict:
@@ -222,6 +235,9 @@ def main(pasta: str = 'dados') -> dict:
     estado = ler(D / 'estado.json', {'meses_feitos': {}})
     prev = ler(D / 'previsoes.json', {})          # id → previsão congelada (jogos ainda por conferir)
     agg = ler(D / 'estatisticas.json', {})
+    # modelo v2: a autocorreção de cantos e remates recomeça do zero (o que aprendeu era sobre o modelo antigo);
+    # o que tinha aprendido fica guardado em cal_bruto_antigo. Golos e cartões continuam com o que já sabiam.
+    migrar_modelo(agg)
     agora = F.agora()
     log = []
 
@@ -283,7 +299,7 @@ def main(pasta: str = 'dados') -> dict:
             pr0 = p['pr']
             p['pr'] = corrigir(pr0, corr)
             item = {**{k: e[k] for k in ('id', 'liga', 'data', 'casa', 'fora', 'lc', 'lf')}, **p, 'pr0': pr0, 'corrigido': p['pr'] != pr0,
-                    'dest': destaques(p['pr'], e['casa'], e['fora']), 'feito_em': agora.isoformat(timespec='minutes')}
+                    'dest': destaques(p['pr'], e['casa'], e['fora']), 'feito_em': agora.isoformat(timespec='minutes'), 'mv': M.MODELO_V}
             item.pop('forca', None)
             if velho.get('onze'):
                 item['onze'] = velho['onze']
@@ -337,6 +353,8 @@ def main(pasta: str = 'dados') -> dict:
                 y = res.get(k)
                 if y is None:
                     continue
+                if nome == 'cal_bruto' and grupo(k) in FAM_V2 and pv.get('mv', 1) != M.MODELO_V:
+                    continue                # previsão do modelo antigo: não ensina a autocorreção do modelo novo
                 b = min(9, int(p * 10))
                 a = agg.setdefault(nome, {}).setdefault(grupo(k), [[0, 0, 0.0] for _ in range(10)])
                 a[b][0] += 1; a[b][1] += int(y); a[b][2] = round(a[b][2] + p, 4)
